@@ -1,0 +1,329 @@
+{% extends "base.html" %}
+{% from "_macros.html" import badge, status_dot, cost_precise, resource_details, ip_list, gauge, human_bytes, human_uptime %}
+{% block title %}{{ server.hostname }} - Infrastructure Overview{% endblock %}
+{% block content %}
+<div class="breadcrumb">
+    <a href="/">Dashboard</a><span class="sep">/</span><a href="/customer/{{ customer.slug }}">{{ customer.name }}</a><span class="sep">/</span>{{ server.hostname }}
+</div>
+
+<div class="card">
+    <div class="flex-between">
+        <div class="card-title mb-sm">{{ server.hostname }}</div>
+        <div class="flex-center gap-sm">
+            {% if grafana_url %}
+            <a href="{{ grafana_url|e }}/d/{{ grafana_dashboard_uid|urlencode }}?var-instance={{ (server.ip_public or server.ip_private or server.ip_wireguard or server.hostname)|urlencode }}:9100"
+               class="btn" target="_blank" rel="noopener">Grafana</a>
+            {% endif %}
+        </div>
+    </div>
+    <div class="detail-grid">
+        <span class="detail-label">Customer</span>
+        <span class="detail-value">{{ customer.name }}</span>
+        <span class="detail-label">Project</span>
+        <span class="detail-value">{{ project.name }}</span>
+        {% if server.environment %}
+        <span class="detail-label">Environment</span>
+        <span class="detail-value">{{ server.environment }}</span>
+        {% endif %}
+        <span class="detail-label">Provider</span>
+        <span class="detail-value">{{ badge(server.provider) }}</span>
+        {% if server.server_type %}
+        <span class="detail-label">Type</span>
+        <span class="detail-value">{{ server.server_type }}{% if server.cpu_cores %} ({{ server.cpu_cores }} vCPU, {{ server.ram_gb }} GB RAM{% if server.disk_gb %}, {{ server.disk_gb }} GB disk{% endif %}){% endif %}</span>
+        {% endif %}
+        <span class="detail-label">Status</span>
+        <span class="detail-value">{{ status_dot(server.status) }}</span>
+        {% if server.location %}
+        <span class="detail-label">Location</span>
+        <span class="detail-value">{{ server.location }}</span>
+        {% endif %}
+        {% if server.cost_monthly_eur %}
+        <span class="detail-label">Cost</span>
+        <span class="detail-value">{{ cost_precise(server.cost_monthly_eur, '/mo', server.cost_currency) }}</span>
+        {% endif %}
+        {% set ips = ip_list(server) %}
+        {% if ips|trim %}
+        <span class="detail-label">IPs</span>
+        <span class="detail-value">{{ ips }}</span>
+        {% endif %}
+        {% if server.roles %}
+        <span class="detail-label">Roles</span>
+        <span class="detail-value">{{ server.roles|join(', ') }}</span>
+        {% endif %}
+    </div>
+</div>
+
+{# Section quick-jump nav #}
+{% set has_sections = optimization or utilization or trends or server.metrics or server.health_checks or server.containers or server.resources %}
+{% if has_sections %}
+<div class="section-nav">
+    {% if optimization %}<a href="#optimization">Optimization</a>{% endif %}
+    {% if utilization %}<a href="#utilization">Utilization</a>{% endif %}
+    {% if trends %}<a href="#trends">Trends</a>{% endif %}
+    {% if server.metrics %}<a href="#metrics">Metrics</a>{% endif %}
+    {% if server.health_checks %}<a href="#health-checks">Health Checks</a>{% endif %}
+    {% if server.containers %}<a href="#containers">Containers</a>{% endif %}
+    {% if server.resources %}<a href="#resources">Resources</a>{% endif %}
+</div>
+{% endif %}
+
+{% if optimization %}
+<div class="card opt-card opt-{{ optimization.severity }} mt-sm" id="optimization">
+    <div class="flex-between">
+        <div>
+            <span style="font-weight:600;">Cost Optimization</span>
+            <span class="badge badge-default" style="margin-left:0.5rem;">{{ optimization.type }}</span>
+        </div>
+        {% if optimization.savings_monthly and optimization.savings_monthly > 0 %}
+        <span class="opt-savings">&euro;{{ "%.2f"|format(optimization.savings_monthly) }}/mo</span>
+        {% endif %}
+    </div>
+    <div class="text-sm text-muted mt-sm">{{ optimization.reason }}</div>
+    {% if optimization.suggested_type %}
+    <div class="text-sm mt-sm">
+        Suggestion: {{ optimization.current_type or 'current' }} &rarr; <strong>{{ optimization.suggested_type }}</strong>
+        {% if optimization.suggested_cost %} ({{ cost_precise(optimization.suggested_cost) }}){% endif %}
+    </div>
+    {% endif %}
+</div>
+{% endif %}
+
+{% if utilization %}
+<div class="section" id="utilization">
+    <div class="section-title">Historical Utilization</div>
+    <div class="card">
+        <div class="tbl-wrap">
+        <table class="tbl">
+            <thead><tr><th>Metric</th><th>7-day Avg</th><th>30-day Avg</th><th>7-day Peak</th></tr></thead>
+            <tbody>
+            {% if utilization.cpu_avg_7d is not none or utilization.cpu_avg_30d is not none %}
+            <tr>
+                <td>CPU</td>
+                <td>{% if utilization.cpu_avg_7d is not none %}{{ "%.1f"|format(utilization.cpu_avg_7d) }}%{% else %}&mdash;{% endif %}</td>
+                <td>{% if utilization.cpu_avg_30d is not none %}{{ "%.1f"|format(utilization.cpu_avg_30d) }}%{% else %}&mdash;{% endif %}</td>
+                <td>{% if utilization.cpu_peak_7d is not none %}{{ "%.1f"|format(utilization.cpu_peak_7d) }}%{% else %}&mdash;{% endif %}</td>
+            </tr>
+            {% endif %}
+            {% if utilization.ram_avg_7d is not none or utilization.ram_avg_30d is not none %}
+            <tr>
+                <td>RAM</td>
+                <td>{% if utilization.ram_avg_7d is not none %}{{ "%.1f"|format(utilization.ram_avg_7d) }}%{% else %}&mdash;{% endif %}</td>
+                <td>{% if utilization.ram_avg_30d is not none %}{{ "%.1f"|format(utilization.ram_avg_30d) }}%{% else %}&mdash;{% endif %}</td>
+                <td>{% if utilization.ram_peak_7d is not none %}{{ "%.1f"|format(utilization.ram_peak_7d) }}%{% else %}&mdash;{% endif %}</td>
+            </tr>
+            {% endif %}
+            </tbody>
+        </table>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+{% if trends %}
+<div class="section" id="trends">
+    <div class="section-title flex-between">
+        <span>Trends &amp; Forecast</span>
+        <span class="flex-center gap-sm">
+            {% if trends_updated_at %}<span class="text-xs text-muted" style="text-transform:none;letter-spacing:normal;font-weight:400;">Updated {{ trends_updated_at }}</span>{% endif %}
+            <button class="btn" data-action="toggle-trends-view" style="font-size:0.75rem;min-height:26px;padding:0.2rem 0.625rem;text-transform:none;letter-spacing:normal;">Show details</button>
+        </span>
+    </div>
+    {# Simple view (default) #}
+    <div class="card trends-simple">
+        <div class="tbl-wrap">
+        <table class="tbl">
+            <thead><tr><th data-sort>Metric</th><th data-sort>Direction</th><th data-sort>Current</th><th data-sort>12-week Forecast</th><th data-sort>Status</th></tr></thead>
+            <tbody>
+            {% for t in trends %}
+            <tr>
+                <td>{{ t.metric|upper }}</td>
+                <td>
+                    {% if t.slope_per_week > 0.5 %}<span class="trend-arrow trend-up">&#9650; Rising</span>
+                    {% elif t.slope_per_week < -0.5 %}<span class="trend-arrow trend-down">&#9660; Declining</span>
+                    {% else %}<span class="trend-arrow trend-stable">&#9654; Stable</span>
+                    {% endif %}
+                </td>
+                <td>
+                    <div class="metric-row" style="margin:0;">
+                        <div class="metric-gauge">{{ gauge(t.current_value) }}</div>
+                        <span class="metric-value">{{ "%.1f"|format(t.current_value) }}%</span>
+                    </div>
+                </td>
+                <td>
+                    <div class="metric-row" style="margin:0;">
+                        <div class="metric-gauge">{{ gauge(t.predicted_12w) }}</div>
+                        <span class="metric-value">{{ "%.1f"|format(t.predicted_12w) }}%</span>
+                    </div>
+                </td>
+                <td>
+                    {% if t.alert %}<span style="color:var(--red);font-weight:500;">Approaching capacity</span>
+                    {% else %}<span class="text-muted">OK</span>
+                    {% endif %}
+                </td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        </div>
+    </div>
+    {# Detailed view (hidden by default) #}
+    <div class="card trends-detailed" style="display:none;">
+        <div class="tbl-wrap">
+        <table class="tbl">
+            <thead><tr><th data-sort>Metric</th><th data-sort>Data Points</th><th data-sort>Trend/week</th><th data-sort>Current</th><th data-sort>4-week</th><th data-sort>12-week</th><th data-sort>Fit (R&sup2;)</th><th data-sort>Alert</th></tr></thead>
+            <tbody>
+            {% for t in trends %}
+            <tr>
+                <td>{{ t.metric|upper }}</td>
+                <td>{{ t.weeks }}w</td>
+                <td>{% if t.slope_per_week > 0 %}+{% endif %}{{ "%.2f"|format(t.slope_per_week) }}%</td>
+                <td>{{ "%.1f"|format(t.current_value) }}%</td>
+                <td>{{ "%.1f"|format(t.predicted_4w) }}%</td>
+                <td>{{ "%.1f"|format(t.predicted_12w) }}%</td>
+                <td>{{ "%.2f"|format(t.r_squared) }}</td>
+                <td>{% if t.alert %}<span style="color:var(--red);">{{ t.alert }}</span>{% else %}&mdash;{% endif %}</td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+{% if server.metrics %}
+<div class="section" id="metrics">
+    <div class="section-title">System Metrics (via {{ server.metrics.source or 'unknown' }})</div>
+    <div class="card">
+        {% if server.metrics.cpu_usage_percent is not none %}
+        <div class="metric-row">
+            <span class="metric-label">CPU</span>
+            <div class="metric-gauge">{{ gauge(server.metrics.cpu_usage_percent) }}</div>
+            <span class="metric-value">{{ "%.1f"|format(server.metrics.cpu_usage_percent) }}%{% if server.metrics.cpu_cores %} ({{ server.metrics.cpu_cores }} cores){% endif %}</span>
+        </div>
+        {% endif %}
+
+        {% if server.metrics.memory_usage_percent is not none %}
+        <div class="metric-row">
+            <span class="metric-label">Memory</span>
+            <div class="metric-gauge">{{ gauge(server.metrics.memory_usage_percent) }}</div>
+            <span class="metric-value">{{ "%.1f"|format(server.metrics.memory_usage_percent) }}% ({{ human_bytes(server.metrics.memory_used_bytes) }} / {{ human_bytes(server.metrics.memory_total_bytes) }})</span>
+        </div>
+        {% endif %}
+
+        {% for disk in server.metrics.disks %}
+        <div class="metric-row">
+            <span class="metric-label">Disk {{ disk.mountpoint }}</span>
+            <div class="metric-gauge">{{ gauge(disk.usage_percent) }}</div>
+            <span class="metric-value">{{ "%.1f"|format(disk.usage_percent) }}% ({{ human_bytes(disk.used_bytes) }} / {{ human_bytes(disk.total_bytes) }})</span>
+        </div>
+        {% endfor %}
+
+        <div class="detail-grid mt-sm" style="font-size:0.8125rem;">
+            {% if server.metrics.load_1m is not none %}
+            <span class="detail-label">Load</span>
+            <span class="detail-value">{{ "%.2f"|format(server.metrics.load_1m) }} / {{ "%.2f"|format(server.metrics.load_5m or 0) }} / {{ "%.2f"|format(server.metrics.load_15m or 0) }}</span>
+            {% endif %}
+            {% if server.metrics.uptime_seconds is not none %}
+            <span class="detail-label">Uptime</span>
+            <span class="detail-value">{{ human_uptime(server.metrics.uptime_seconds) }}</span>
+            {% endif %}
+            {% if server.metrics.process_count is not none %}
+            <span class="detail-label">Processes</span>
+            <span class="detail-value">{{ server.metrics.process_count }}</span>
+            {% endif %}
+        </div>
+
+        {% if server.metrics.network %}
+        <div class="mt-sm">
+            <div class="tbl-wrap">
+            <table class="tbl">
+                <thead><tr><th>Interface</th><th>RX/s</th><th>TX/s</th></tr></thead>
+                <tbody>
+                {% for iface in server.metrics.network %}
+                <tr>
+                    <td>{{ iface.name }}</td>
+                    <td>{{ human_bytes(iface.rx_bytes_per_sec) }}/s</td>
+                    <td>{{ human_bytes(iface.tx_bytes_per_sec) }}/s</td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endif %}
+
+{% if server.health_checks %}
+<div class="section" id="health-checks">
+    <div class="section-title">Health Checks</div>
+    <div class="card">
+        <div class="tbl-wrap">
+        <table class="tbl">
+            <thead><tr><th>Source</th><th>Name</th><th>Status</th><th>Response</th></tr></thead>
+            <tbody>
+            {% for hc in server.health_checks %}
+            <tr>
+                <td>{{ hc.source }}</td>
+                <td>{% if hc.url %}<a href="{{ hc.url|e }}">{{ hc.name|e }}</a>{% else %}{{ hc.name|e }}{% endif %}</td>
+                <td>{{ status_dot(hc.status) }}</td>
+                <td>{% if hc.response_time_ms is not none %}{{ hc.response_time_ms }}ms{% else %}&mdash;{% endif %}</td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+{% if server.containers %}
+<div class="section" id="containers">
+    <div class="section-title">Containers</div>
+    <div class="card">
+        <div class="tbl-wrap">
+        <table class="tbl">
+            <thead><tr><th>Name</th><th>Image</th><th>Status</th><th class="hide-mobile">CPU</th><th class="hide-mobile">Memory</th><th class="hide-mobile">Ports</th></tr></thead>
+            <tbody>
+            {% for c in server.containers %}
+            <tr>
+                <td>{{ c.name }}</td>
+                <td>{{ c.image }}</td>
+                <td>{{ c.status }}</td>
+                <td class="hide-mobile">{% if c.cpu_percent is not none %}{{ "%.1f"|format(c.cpu_percent) }}%{% else %}&mdash;{% endif %}</td>
+                <td class="hide-mobile">{% if c.memory_usage_bytes is not none %}{{ human_bytes(c.memory_usage_bytes) }}{% if c.memory_limit_bytes %} / {{ human_bytes(c.memory_limit_bytes) }}{% endif %}{% else %}&mdash;{% endif %}</td>
+                <td class="hide-mobile">{{ c.ports or '—' }}</td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+{% if server.resources %}
+<div class="section" id="resources">
+    <div class="section-title">Attached Resources</div>
+    <div class="card">
+        <div class="tbl-wrap">
+        <table class="tbl">
+            <thead><tr><th>Type</th><th>Name</th><th>Provider</th><th>Details</th></tr></thead>
+            <tbody>
+            {% for r in server.resources %}
+            <tr>
+                <td>{{ r.type }}</td>
+                <td>{{ r.name }}</td>
+                <td>{{ badge(r.provider) }}</td>
+                <td>{{ resource_details(r.details) }}</td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endblock %}

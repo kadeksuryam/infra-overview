@@ -1,0 +1,121 @@
+{% extends "base.html" %}
+{% from "_macros.html" import badge, status_dot, cost, resource_details %}
+{% block title %}{{ customer.name }} - Infrastructure Overview{% endblock %}
+{% block content %}
+<div class="breadcrumb">
+    <a href="/">Dashboard</a><span class="sep">/</span>{{ customer.name }}
+</div>
+
+<div class="flex-between mb-md">
+    <h2>{{ customer.name }}</h2>
+    {{ cost(customer.total_cost_monthly_eur) }}
+</div>
+
+{# Compute customer-level stats #}
+{% set ns = namespace(total=0, running=0, down=0) %}
+{% for p in customer.projects %}
+  {% for s in p.servers %}
+    {% set ns.total = ns.total + 1 %}
+    {% if s.status == 'running' %}{% set ns.running = ns.running + 1 %}{% endif %}
+    {% if s.status == 'off' %}{% set ns.down = ns.down + 1 %}{% endif %}
+  {% endfor %}
+{% endfor %}
+
+<div class="stats-grid mb-md">
+    <div class="stat-card">
+        <div class="stat-value">{{ ns.total }}</div>
+        <div class="stat-label">Servers</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-value text-green">{{ ns.running }}</div>
+        <div class="stat-label">Running</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-value{% if ns.down > 0 %} text-red{% endif %}">{{ ns.down }}</div>
+        <div class="stat-label">Down</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-value">{{ customer.projects|length }}</div>
+        <div class="stat-label">Projects</div>
+    </div>
+</div>
+
+{% if providers %}
+<div class="badge-row mb-md">
+    {% for p in providers %}{{ badge(p) }}{% endfor %}
+</div>
+{% endif %}
+
+{% for proj in customer.projects %}
+<div class="card">
+    <div class="card-title mb-sm">{{ proj.name }}</div>
+
+    {% if proj.servers %}
+    <div class="tbl-wrap">
+    <table class="tbl">
+        <thead><tr><th>Env</th><th>Hostname</th><th>Status</th><th>Provider</th><th class="hide-mobile">Type</th><th class="hide-mobile">Specs</th><th class="hide-mobile">Containers</th><th>Cost</th></tr></thead>
+        <tbody>
+        {% for s in proj.servers %}
+        <tr>
+            <td>{{ s.environment or '—' }}</td>
+            <td><a href="/server/{{ s.hostname }}">{{ s.hostname }}</a></td>
+            <td>{{ status_dot(s.status) }}</td>
+            <td>{{ badge(s.provider) }}</td>
+            <td class="hide-mobile">{{ s.server_type or '—' }}</td>
+            <td class="hide-mobile">{% if s.cpu_cores %}{{ s.cpu_cores }}C / {{ s.ram_gb }}G{% if s.disk_gb %} / {{ s.disk_gb }}GB{% endif %}{% else %}&mdash;{% endif %}</td>
+            <td class="hide-mobile">{{ s.containers|length if s.containers else '—' }}</td>
+            <td>{{ cost(s.cost_monthly_eur, '', s.cost_currency) }}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    </div>
+    {% else %}
+    <div class="empty-state" style="padding:1rem;">No servers in this project.</div>
+    {% endif %}
+
+    {% if proj.resources %}
+    <div class="section">
+        <div class="section-title">Resources</div>
+        <div class="tbl-wrap">
+        <table class="tbl">
+            <thead><tr><th>Type</th><th>Name</th><th>Provider</th><th class="hide-mobile">Details</th><th>Cost</th></tr></thead>
+            <tbody>
+            {% for r in proj.resources %}
+            <tr>
+                <td>{{ r.type }}</td>
+                <td>{{ r.name }}</td>
+                <td>{{ badge(r.provider) }}</td>
+                <td class="hide-mobile">{{ resource_details(r.details) }}</td>
+                <td>{{ cost(r.cost_monthly_eur, '') }}</td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if proj.external_services %}
+    <div class="section">
+        <div class="section-title">External Services</div>
+        <div class="tbl-wrap">
+        <table class="tbl">
+            <thead><tr><th>Platform</th><th>Name</th><th class="hide-mobile">Description</th><th>Cost</th></tr></thead>
+            <tbody>
+            {% for es in proj.external_services %}
+            <tr>
+                <td>{{ badge(es.platform) }}</td>
+                <td>{% if es.url %}<a href="{{ es.url|e }}">{{ es.name|e }}</a>{% else %}{{ es.name|e }}{% endif %}</td>
+                <td class="hide-mobile">{{ es.description or '—' }}</td>
+                <td>{% if es.cost_monthly_eur is not none %}{{ cost(es.cost_monthly_eur, '') }}{% else %}&mdash;{% endif %}</td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        </div>
+    </div>
+    {% endif %}
+</div>
+{% endfor %}
+{% endblock %}

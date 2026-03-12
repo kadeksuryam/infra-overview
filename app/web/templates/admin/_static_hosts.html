@@ -1,0 +1,33 @@
+<div class="flex-between mb-sm">
+    <div class="section-title" style="border:none; margin:0; padding:0;">Static Hosts</div>
+    <button class="btn" hx-get="/admin/static-hosts/new" hx-target="#static-host-form-area" hx-swap="innerHTML">+ Add Host</button>
+</div>
+
+<div id="static-host-form-area"></div>
+
+{% if static_hosts %}
+<div class="card">
+    <table class="tbl">
+        <thead>
+            <tr><th>Hostname</th><th>Project</th><th>Env</th><th>Provider</th><th>IP</th><th>Actions</th></tr>
+        </thead>
+        <tbody>
+        {% for h in static_hosts %}
+        <tr>
+            <td>{{ h.hostname }}</td>
+            <td>{{ h.project }}</td>
+            <td>{{ h.environment }}</td>
+            <td><span class="badge badge-{{ h.provider|replace('_', '-') }}">{{ h.provider|replace('_', ' ')|title }}</span></td>
+            <td class="text-muted">{{ h.ip or '—' }}</td>
+            <td>
+                <button class="btn" hx-get="/admin/static-hosts/{{ h.id }}/edit" hx-target="#static-host-form-area" hx-swap="innerHTML">Edit</button>
+                <button class="btn btn-danger" hx-delete="/admin/static-hosts/{{ h.id }}" hx-target="#admin-content" hx-confirm="Delete host '{{ h.hostname|e }}'?">Delete</button>
+            </td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% else %}
+<div class="empty-state">No static hosts configured.</div>
+{% endif %}

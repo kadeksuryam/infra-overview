@@ -1,0 +1,60 @@
+{# Reusable UI macros #}
+
+{# Provider/platform badge with proper CSS class #}
+{% macro badge(name) -%}
+<span class="badge badge-{{ name|replace('_', '-')|e }}">{{ name|replace('_', ' ')|title|e }}</span>
+{%- endmacro %}
+
+{# Status dot + label #}
+{% macro status_dot(status) -%}
+<span class="dot dot-{{ status|e }}"></span>{{ status|e }}
+{%- endmacro %}
+
+{# Currency symbol lookup #}
+{% macro currency_symbol(currency) -%}
+{% if currency == "USD" %}${% elif currency == "GBP" %}&pound;{% else %}&euro;{% endif %}
+{%- endmacro %}
+
+{# Cost display #}
+{% macro cost(amount, suffix="/mo", currency="EUR") -%}
+{% if amount %}<span class="cost">{{ currency_symbol(currency) }}{{ "%.0f"|format(amount) }}{{ suffix }}</span>{% else %}&mdash;{% endif %}
+{%- endmacro %}
+
+{# Cost display with decimals #}
+{% macro cost_precise(amount, suffix="/mo", currency="EUR") -%}
+{% if amount %}<span class="cost">{{ currency_symbol(currency) }}{{ "%.2f"|format(amount) }}{{ suffix }}</span>{% else %}&mdash;{% endif %}
+{%- endmacro %}
+
+{# Format resource details dict as readable text #}
+{% macro resource_details(details) -%}
+{% if details is mapping -%}
+{% for k, v in details.items() %}{{ k }}: {{ v }}{% if not loop.last %}, {% endif %}{% endfor %}
+{%- else -%}
+{{ details or '—' }}
+{%- endif -%}
+{%- endmacro %}
+
+{# Gauge bar for percentage values #}
+{% macro gauge(percent) -%}
+{% set cls = "gauge-ok" if percent < 70 else ("gauge-warn" if percent < 90 else "gauge-crit") %}
+<div class="gauge"><div class="gauge-fill {{ cls }}" style="width:{{ percent|round(1) }}%"></div></div>
+{%- endmacro %}
+
+{# Format bytes to human readable #}
+{% macro human_bytes(b) -%}
+{% if b is none %}&mdash;{% elif b >= 1073741824 %}{{ "%.1f"|format(b / 1073741824) }} GB{% elif b >= 1048576 %}{{ "%.1f"|format(b / 1048576) }} MB{% elif b >= 1024 %}{{ "%.1f"|format(b / 1024) }} KB{% else %}{{ b }} B{% endif %}
+{%- endmacro %}
+
+{# Format seconds to human readable uptime #}
+{% macro human_uptime(seconds) -%}
+{% if seconds is none %}&mdash;{% else %}{% set d = (seconds // 86400)|int %}{% set h = ((seconds % 86400) // 3600)|int %}{% set m = ((seconds % 3600) // 60)|int %}{% if d > 0 %}{{ d }}d {{ h }}h{% else %}{{ h }}h {{ m }}m{% endif %}{% endif %}
+{%- endmacro %}
+
+{# IP addresses line (handles missing values without stray separators) #}
+{% macro ip_list(server) -%}
+{% set ips = [] -%}
+{% if server.ip_public %}{% if ips.append("Public: " ~ (server.ip_public|e)) %}{% endif %}{% endif -%}
+{% if server.ip_private %}{% if ips.append("Private: " ~ (server.ip_private|e)) %}{% endif %}{% endif -%}
+{% if server.ip_wireguard %}{% if ips.append("WG: " ~ (server.ip_wireguard|e)) %}{% endif %}{% endif -%}
+{{ ips|join(' &middot; ') }}
+{%- endmacro %}

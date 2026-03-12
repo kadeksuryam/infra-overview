@@ -1,0 +1,57 @@
+<div class="card mt-sm">
+    {% if error %}<div class="alert alert-error">{{ error }}</div>{% endif %}
+    <form hx-post="/admin/static-hosts" hx-target="#admin-content" hx-swap="innerHTML">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        {% if editing %}<input type="hidden" name="id" value="{{ host.id }}">{% endif %}
+        <div class="form-row">
+            <div class="form-group">
+                <label>Hostname</label>
+                <input type="text" name="hostname" value="{{ host.hostname if host else '' }}" required placeholder="e.g., pvapp-prod">
+            </div>
+            <div class="form-group">
+                <label>Customer</label>
+                <select name="customer_slug">
+                    <option value="">-- No customer --</option>
+                    {% for c in customers %}
+                    <option value="{{ c.slug }}" {% if host and host.customer_slug == c.slug %}selected{% endif %}>{{ c.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+        </div>
+        <div class="form-row">
+            <div class="form-group">
+                <label>Project</label>
+                <input type="text" name="project" value="{{ host.project if host else '' }}" required placeholder="e.g., pv-site">
+            </div>
+            <div class="form-group">
+                <label>Environment</label>
+                <input type="text" name="environment" value="{{ host.environment if host else '' }}" required placeholder="e.g., prod">
+            </div>
+        </div>
+        <div class="form-row">
+            <div class="form-group">
+                <label>Provider</label>
+                <select name="provider">
+                    {% for p in ['proxmox', 'manual', 'hetzner_cloud', 'hetzner_robot'] %}
+                    <option value="{{ p }}" {% if host and host.provider == p %}selected{% endif %}>{{ p|replace('_', ' ')|title }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="form-group">
+                <label>IP Address (optional)</label>
+                <input type="text" name="ip" value="{{ host.ip if host and host.ip else '' }}" placeholder="e.g., 10.0.0.3">
+            </div>
+        </div>
+        <div class="form-row">
+            <div class="form-group">
+                <label>Monthly Cost (optional)</label>
+                <input type="number" name="cost_monthly" step="0.01" min="0" value="{{ host.cost_monthly if host and host.cost_monthly else '' }}" placeholder="e.g., 25.00">
+                <small class="text-muted">Manual cost override for servers without provider pricing</small>
+            </div>
+        </div>
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary">{{ 'Update' if editing else 'Save' }} <span class="htmx-indicator spinner"></span></button>
+            <button type="button" class="btn" data-action="clear-closest" data-target="#static-host-form-area">Cancel</button>
+        </div>
+    </form>
+</div>

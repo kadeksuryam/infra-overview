@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+{% from "_macros.html" import badge, cost_precise, gauge %}
+{% block title %}Cost Optimizations - Infrastructure Overview{% endblock %}
+{% block content %}
+<div class="breadcrumb">
+    <a href="/">Dashboard</a><span class="sep">/</span>Cost Optimizations
+</div>
+
+{% if suggestions %}
+<div class="stats-grid mb-md">
+    <div class="stat-card">
+        <div class="stat-value">{{ suggestions|length }}</div>
+        <div class="stat-label">Suggestions</div>
+    </div>
+    {% if total_savings > 0 %}
+    <div class="stat-card">
+        <div class="stat-value text-green">&euro;{{ "%.0f"|format(total_savings) }}</div>
+        <div class="stat-label">Potential Savings/mo</div>
+    </div>
+    {% endif %}
+    {% set downgrades = suggestions|selectattr('type', 'equalto', 'downgrade')|list %}
+    {% set upgrades = suggestions|selectattr('type', 'equalto', 'upgrade')|list %}
+    {% if downgrades %}
+    <div class="stat-card">
+        <div class="stat-value">{{ downgrades|length }}</div>
+        <div class="stat-label">Downgrade</div>
+    </div>
+    {% endif %}
+    {% if upgrades %}
+    <div class="stat-card">
+        <div class="stat-value">{{ upgrades|length }}</div>
+        <div class="stat-label">Upgrade</div>
+    </div>
+    {% endif %}
+</div>
+
+<div class="filter-group" data-filter-target=".opt-list">
+    <button class="filter-chip active" data-filter="all">All</button>
+    <button class="filter-chip" data-filter="downgrade">Downgrade</button>
+    <button class="filter-chip" data-filter="upgrade">Upgrade</button>
+    <button class="filter-chip" data-filter="resize_disk">Disk</button>
+</div>
+
+<div class="opt-list">
+{% for s in suggestions %}
+<div class="card opt-card opt-{{ s.severity }}" data-status="{{ s.type }}" style="margin-bottom:0.75rem;">
+    <div class="flex-between mb-sm">
+        <div>
+            <a href="/server/{{ s.server_hostname }}" style="font-weight:600;">{{ s.server_hostname }}</a>
+            <span class="badge badge-default" style="margin-left:0.5rem;">{{ s.type }}</span>
+        </div>
+        {% if s.savings_monthly and s.savings_monthly > 0 %}
+        <span class="opt-savings">&euro;{{ "%.2f"|format(s.savings_monthly) }}/mo</span>
+        {% elif s.savings_monthly and s.savings_monthly < 0 %}
+        <span style="color:var(--yellow);font-weight:600;">+&euro;{{ "%.2f"|format(s.savings_monthly|abs) }}/mo</span>
+        {% endif %}
+    </div>
+    <div class="text-sm text-muted mb-sm">{{ s.reason }}</div>
+    {% if s.current_type or s.suggested_type %}
+    <div class="detail-grid" style="font-size:0.8125rem;">
+        {% if s.current_type %}
+        <span class="detail-label">Current</span>
+        <span class="detail-value">{{ s.current_type }}{% if s.current_cost %} ({{ cost_precise(s.current_cost) }}){% endif %}</span>
+        {% endif %}
+        {% if s.suggested_type %}
+        <span class="detail-label">Suggested</span>
+        <span class="detail-value">{{ s.suggested_type }}{% if s.suggested_cost %} ({{ cost_precise(s.suggested_cost) }}){% endif %}</span>
+        {% endif %}
+    </div>
+    {% endif %}
+    {% if s.metrics_summary %}
+    <div class="mt-sm" style="font-size:0.8125rem;">
+        {% if s.metrics_summary.cpu_avg_7d is not none %}
+        <div class="metric-row">
+            <span class="metric-label">CPU (7d avg)</span>
+            <div class="metric-gauge">{{ gauge(s.metrics_summary.cpu_avg_7d) }}</div>
+            <span class="metric-value">{{ "%.1f"|format(s.metrics_summary.cpu_avg_7d) }}%</span>
+        </div>
+        {% endif %}
+        {% if s.metrics_summary.ram_avg_7d is not none %}
+        <div class="metric-row">
+            <span class="metric-label">RAM (7d avg)</span>
+            <div class="metric-gauge">{{ gauge(s.metrics_summary.ram_avg_7d) }}</div>
+            <span class="metric-value">{{ "%.1f"|format(s.metrics_summary.ram_avg_7d) }}%</span>
+        </div>
+        {% endif %}
+    </div>
+    {% endif %}
+</div>
+{% endfor %}
+</div>
+
+{% else %}
+<div class="card">
+    <div class="empty-state">
+        <div class="empty-icon">&#128200;</div>
+        <div class="empty-title">No optimization suggestions yet</div>
+        <div class="empty-text">Suggestions appear when Prometheus historical data is available and server type catalogs are synced.</div>
+        <a href="/admin/settings?tab=connectors" class="btn">Configure Prometheus</a>
+    </div>
+</div>
+{% endif %}
+
+{% if capacity_warnings %}
+<div class="section mt-md">
+    <div class="section-title">Capacity Forecasts</div>
+    <div class="card">
+        <div class="tbl-wrap">
+        <table class="tbl">
+            <thead><tr><th data-sort>Server</th><th data-sort>Metric</th><th data-sort>Current</th><th data-sort>Trend/week</th><th data-sort>4-week</th><th data-sort>12-week</th><th data-sort>Fit (R&sup2;)</th></tr></thead>
+            <tbody>
+            {% for t in capacity_warnings %}
+            <tr>
+                <td><a href="/server/{{ t.hostname }}">{{ t.hostname }}</a></td>
+                <td>{{ t.metric|upper }}</td>
+                <td>{{ "%.1f"|format(t.current_value) }}%</td>
+                <td style="color:var(--red);">+{{ "%.2f"|format(t.slope_per_week) }}%</td>
+                <td>{{ "%.1f"|format(t.predicted_4w) }}%</td>
+                <td>{{ "%.1f"|format(t.predicted_12w) }}%</td>
+                <td>{{ "%.2f"|format(t.r_squared) }}</td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endblock %}

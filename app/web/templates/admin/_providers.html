@@ -1,0 +1,56 @@
+<div class="flex-between mb-sm">
+    <div class="section-title" style="border:none; margin:0; padding:0;">Cloud Providers</div>
+    <button class="btn" hx-get="/admin/providers/new" hx-target="#provider-form-area" hx-swap="innerHTML">+ Add Provider</button>
+</div>
+
+<div id="provider-form-area"></div>
+
+{% if providers %}
+<div class="card">
+    <table class="tbl">
+        <thead>
+            <tr><th>Type</th><th>Name</th><th>Customer</th><th>Status</th><th>Servers</th><th>Last Sync</th><th>Actions</th></tr>
+        </thead>
+        <tbody>
+        {% for p in providers %}
+        <tr>
+            <td>
+                {% if p.type == 'hetzner_cloud' %}
+                <span class="badge badge-hetzner-cloud">Hetzner Cloud</span>
+                {% elif p.type == 'hetzner_robot' %}
+                <span class="badge badge-hetzner-robot">Hetzner Robot</span>
+                {% else %}
+                <span class="badge badge-default">{{ p.type }}</span>
+                {% endif %}
+            </td>
+            <td>{{ p.name }}</td>
+            <td class="text-muted">
+                {% if p.customer_slug %}
+                    {% for c in customers if c.slug == p.customer_slug %}{{ c.name }}{% endfor %}
+                {% else %}
+                    —
+                {% endif %}
+            </td>
+            <td>
+                {% if p.last_sync_status == 'ok' %}
+                <span class="dot dot-running"></span>Connected
+                {% elif p.last_sync_status == 'error' %}
+                <span class="dot dot-down"></span><span title="{{ p.last_sync_error or '' }}">Error</span>
+                {% else %}
+                <span class="dot dot-unknown"></span>Pending
+                {% endif %}
+            </td>
+            <td>{{ p.server_count or 0 }}</td>
+            <td class="text-muted text-sm">{{ p.last_sync_at or 'Never' }}</td>
+            <td>
+                <button class="btn" hx-get="/admin/providers/{{ p.id }}/edit" hx-target="#provider-form-area" hx-swap="innerHTML">Edit</button>
+                <button class="btn btn-danger" hx-delete="/admin/providers/{{ p.id }}" hx-target="#admin-content" hx-confirm="Delete provider '{{ p.name|e }}'?">Delete</button>
+            </td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% else %}
+<div class="empty-state">No providers configured. Add one to start discovering infrastructure.</div>
+{% endif %}

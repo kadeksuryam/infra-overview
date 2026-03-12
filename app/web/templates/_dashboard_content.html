@@ -1,0 +1,197 @@
+{% from "_macros.html" import badge, status_dot, cost %}
+
+<!-- Stats Bar -->
+{% if summary is defined and summary %}
+<div class="stats-grid">
+    <div class="stat-card">
+        <div class="stat-value">{{ summary.total_servers }}</div>
+        <div class="stat-label">Total Servers</div>
+        {% if summary.total_servers > 0 %}
+        <div class="health-bar health-bar-lg mt-sm">
+            {% if summary.running %}<div class="health-bar-ok" style="width:{{ (summary.running / summary.total_servers * 100)|round(1) }}%"></div>{% endif %}
+            {% if summary.down %}<div class="health-bar-crit" style="width:{{ (summary.down / summary.total_servers * 100)|round(1) }}%"></div>{% endif %}
+            {% if summary.unknown %}<div class="health-bar-warn" style="width:{{ (summary.unknown / summary.total_servers * 100)|round(1) }}%"></div>{% endif %}
+        </div>
+        {% endif %}
+    </div>
+    <div class="stat-card">
+        <div class="stat-value text-green">{{ summary.running }}</div>
+        <div class="stat-label">Running</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-value{% if summary.down > 0 %} text-red{% endif %}">{{ summary.down }}</div>
+        <div class="stat-label">Down</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-value">{% if summary.total_cost %}&euro;{{ "%.0f"|format(summary.total_cost) }}{% else %}&mdash;{% endif %}</div>
+        <div class="stat-label">Monthly Cost</div>
+        {% if opt_savings is defined and opt_savings > 0 %}
+        <div class="stat-sub text-green">&euro;{{ "%.0f"|format(opt_savings) }} potential savings</div>
+        {% endif %}
+    </div>
+    {% if capacity_warning_hostnames is defined and capacity_warning_hostnames|length > 0 %}
+    <div class="stat-card">
+        <div class="stat-value text-yellow">{{ capacity_warning_hostnames|length }}</div>
+        <div class="stat-label">Capacity Warnings</div>
+        <div class="stat-sub"><a href="/optimizations" style="color:var(--text-muted);font-size:0.75rem;">View forecasts</a></div>
+    </div>
+    {% endif %}
+</div>
+{% endif %}
+
+<!-- Alert Banner -->
+{% if down_servers is defined and down_servers|length > 0 %}
+<div class="alert-banner alert-banner-danger">
+    <span class="alert-banner-icon">&#9888;</span>
+    <span>
+        <strong>{{ down_servers|length }} server{{ 's' if down_servers|length != 1 }} down:</strong>
+        {% for ds in down_servers[:5] %}
+        <a href="/server/{{ ds.hostname }}">{{ ds.hostname }}</a>{% if not loop.last %}, {% endif %}
+        {% endfor %}
+        {% if down_servers|length > 5 %} and {{ down_servers|length - 5 }} more{% endif %}
+    </span>
+</div>
+{% elif summary is defined and summary.total_servers > 0 and summary.down == 0 %}
+<div class="alert-banner alert-banner-success">
+    <span class="alert-banner-icon">&#10003;</span>
+    <span>All {{ summary.total_servers }} servers operational</span>
+</div>
+{% endif %}
+
+<div class="flex-between mb-sm">
+    <div class="tab-group">
+        <a href="/?group=customer" class="{% if group == 'customer' %}active{% endif %}" hx-get="/?group=customer" hx-target="#content" hx-push-url="true">Customer</a>
+        <a href="/?group=provider" class="{% if group == 'provider' %}active{% endif %}" hx-get="/?group=provider" hx-target="#content" hx-push-url="true">Provider</a>
+        <a href="/?group=environment" class="{% if group == 'environment' %}active{% endif %}" hx-get="/?group=environment" hx-target="#content" hx-push-url="true">Environment</a>
+    </div>
+</div>
+
+<div class="search-box">
+    <input type="text" class="search-input" data-search-target=".dashboard-content" placeholder="Search by hostname, customer, project, provider...">
+</div>
+
+{% if group != "customer" %}
+<div class="filter-group" data-filter-target=".dashboard-content">
+    <button class="filter-chip active" data-filter="all">All</button>
+    <button class="filter-chip" data-filter="running">Running</button>
+    <button class="filter-chip" data-filter="off">Off</button>
+    <button class="filter-chip" data-filter="unknown">Unknown</button>
+</div>
+{% endif %}
+
+<div class="dashboard-content">
+{% if group == "customer" %}
+  {% for c in customers %}
+  {% set server_count = c.projects|map(attribute='servers')|map('length')|sum %}
+  {% set running_count = [] %}
+  {% set down_count = [] %}
+  {% for p in c.projects %}{% for s in p.servers %}
+    {% if s.status == 'running' %}{% if running_count.append(1) %}{% endif %}{% endif %}
+    {% if s.status == 'off' %}{% if down_count.append(1) %}{% endif %}{% endif %}
+  {% endfor %}{% endfor %}
+  <a href="/customer/{{ c.slug }}" class="card-link">
+  <div class="card">
+    <div class="flex-between">
+      <div class="card-title">{{ c.name }}</div>
+      {{ cost(c.total_cost_monthly_eur) }}
+    </div>
+    <div class="card-subtitle">
+      {{ c.projects|length }} project{{ "s" if c.projects|length != 1 }}
+      &middot; {{ server_count }} server{{ "s" if server_count != 1 }}
+    </div>
+    {% if server_count > 0 %}
+    <div class="status-counts">
+      {% if running_count|length > 0 %}<span><span class="dot dot-running"></span>{{ running_count|length }} running</span>{% endif %}
+      {% if down_count|length > 0 %}<span><span class="dot dot-off"></span>{{ down_count|length }} down</span>{% endif %}
+      {% set unknown_count = server_count - running_count|length - down_count|length %}
+      {% if unknown_count > 0 %}<span><span class="dot dot-unknown"></span>{{ unknown_count }} unknown</span>{% endif %}
+    </div>
+    <div class="health-bar mt-sm">
+      {% if running_count|length %}<div class="health-bar-ok" style="width:{{ (running_count|length / server_count * 100)|round(1) }}%"></div>{% endif %}
+      {% if down_count|length %}<div class="health-bar-crit" style="width:{{ (down_count|length / server_count * 100)|round(1) }}%"></div>{% endif %}
+    </div>
+    {% endif %}
+    {% set providers = [] %}
+    {% for p in c.projects %}
+      {% for s in p.servers %}
+        {% if s.provider not in providers %}{% if providers.append(s.provider) %}{% endif %}{% endif %}
+      {% endfor %}
+      {% for es in p.external_services %}
+        {% if es.platform not in providers %}{% if providers.append(es.platform) %}{% endif %}{% endif %}
+      {% endfor %}
+    {% endfor %}
+    {% if capacity_by_customer is defined and capacity_by_customer.get(c.slug) %}
+    <div class="text-xs text-yellow mt-sm">&#9650; {{ capacity_by_customer[c.slug] }} capacity alert{{ 's' if capacity_by_customer[c.slug] != 1 }}</div>
+    {% endif %}
+    {% if providers %}
+    <div class="badge-row">
+      {% for prov in providers %}{{ badge(prov) }}{% endfor %}
+    </div>
+    {% endif %}
+  </div>
+  </a>
+  {% else %}
+  <div class="empty-state">
+    <div class="empty-icon">⬡</div>
+    <div class="empty-title">No customers configured</div>
+    <div class="empty-text">Add customers and providers in settings to get started.</div>
+    <a href="/admin/settings" class="btn btn-primary">Go to Settings</a>
+  </div>
+  {% endfor %}
+
+{% elif group == "provider" %}
+  {% for provider_name, servers in providers.items() %}
+  <div class="card">
+    <div class="flex-between mb-sm">
+      <div class="flex-center">{{ badge(provider_name) }} <span class="text-muted text-sm">{{ servers|length }} server{{ "s" if servers|length != 1 }}</span></div>
+    </div>
+    <div class="tbl-wrap">
+    <table class="tbl dashboard-table">
+      <thead><tr><th data-sort>Hostname</th><th data-sort>Project</th><th data-sort class="hide-mobile">Env</th><th data-sort>Status</th><th data-sort class="hide-mobile">Type</th><th data-sort class="hide-mobile">Specs</th><th data-sort class="hide-mobile">Containers</th><th data-sort>Cost</th></tr></thead>
+      <tbody>
+      {% for s in servers %}
+      <tr data-status="{{ s.status|e }}">
+        <td><a href="/server/{{ s.hostname }}">{{ s.hostname }}</a>{% if capacity_warning_hostnames is defined and s.hostname in capacity_warning_hostnames %} <span class="trend-warn" title="Capacity warning">&#9650;</span>{% endif %}</td>
+        <td>{{ s.project or '—' }}</td>
+        <td class="hide-mobile">{{ s.environment or '—' }}</td>
+        <td>{{ status_dot(s.status) }}</td>
+        <td class="hide-mobile">{{ s.server_type or '—' }}</td>
+        <td class="hide-mobile">{% if s.cpu_cores %}{{ s.cpu_cores }}C / {{ s.ram_gb }}G{% if s.disk_gb %} / {{ s.disk_gb }}GB{% endif %}{% else %}&mdash;{% endif %}</td>
+        <td class="hide-mobile">{{ s.containers|length if s.containers else '—' }}</td>
+        <td>{{ cost(s.cost_monthly_eur, '', s.cost_currency) }}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </div>
+  {% endfor %}
+
+{% elif group == "environment" %}
+  {% for env_name, servers in environments.items() %}
+  <div class="card">
+    <div class="flex-between mb-sm">
+      <div class="card-title">{{ env_name }} <span class="text-muted text-sm">&mdash; {{ servers|length }} server{{ "s" if servers|length != 1 }}</span></div>
+    </div>
+    <div class="tbl-wrap">
+    <table class="tbl dashboard-table">
+      <thead><tr><th data-sort>Hostname</th><th data-sort>Project</th><th data-sort>Provider</th><th data-sort>Status</th><th data-sort class="hide-mobile">Specs</th><th data-sort class="hide-mobile">Containers</th><th data-sort>Cost</th></tr></thead>
+      <tbody>
+      {% for s in servers %}
+      <tr data-status="{{ s.status|e }}">
+        <td><a href="/server/{{ s.hostname }}">{{ s.hostname }}</a>{% if capacity_warning_hostnames is defined and s.hostname in capacity_warning_hostnames %} <span class="trend-warn" title="Capacity warning">&#9650;</span>{% endif %}</td>
+        <td>{{ s.project or '—' }}</td>
+        <td>{{ badge(s.provider) }}</td>
+        <td>{{ status_dot(s.status) }}</td>
+        <td class="hide-mobile">{% if s.cpu_cores %}{{ s.cpu_cores }}C / {{ s.ram_gb }}G{% if s.disk_gb %} / {{ s.disk_gb }}GB{% endif %}{% else %}&mdash;{% endif %}</td>
+        <td class="hide-mobile">{{ s.containers|length if s.containers else '—' }}</td>
+        <td>{{ cost(s.cost_monthly_eur, '', s.cost_currency) }}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </div>
+  {% endfor %}
+{% endif %}
+</div>
