@@ -20,7 +20,7 @@
                 {% if c.prometheus_url %}<span class="badge badge-default" title="{{ c.prometheus_url }}">Prom</span>{% endif %}
                 {% if c.grafana_url %}<span class="badge badge-default" title="{{ c.grafana_url }}">Grafana</span>{% endif %}
                 {% if c.uptime_kuma_url %}<span class="badge badge-default" title="{{ c.uptime_kuma_url }}">Kuma</span>{% endif %}
-                {% if c.healthcheck_endpoints %}<span class="badge badge-default">HC</span>{% endif %}
+                {% if c.healthcheck_endpoints %}<span class="badge badge-default">Probes</span>{% endif %}
                 {% if not c.prometheus_url and not c.grafana_url and not c.uptime_kuma_url and not c.healthcheck_endpoints %}<span class="text-muted text-sm">Node metrics only</span>{% endif %}
             </td>
             <td>

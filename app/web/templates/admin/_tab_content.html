@@ -4,6 +4,7 @@
     <a href="/admin/settings?tab=static_hosts" class="{% if tab == 'static_hosts' %}active{% endif %}" hx-get="/admin/tab/static_hosts" hx-target="#admin-content" hx-push-url="/admin/settings?tab=static_hosts">Static Hosts</a>
     <a href="/admin/settings?tab=external_services" class="{% if tab == 'external_services' %}active{% endif %}" hx-get="/admin/tab/external_services" hx-target="#admin-content" hx-push-url="/admin/settings?tab=external_services">External Services</a>
     <a href="/admin/settings?tab=server_types" class="{% if tab == 'server_types' %}active{% endif %}" hx-get="/admin/tab/server_types" hx-target="#admin-content" hx-push-url="/admin/settings?tab=server_types">Server Types</a>
+    <a href="/admin/settings?tab=cost_overrides" class="{% if tab == 'cost_overrides' %}active{% endif %}" hx-get="/admin/tab/cost_overrides" hx-target="#admin-content" hx-push-url="/admin/settings?tab=cost_overrides">Cost Overrides</a>
 </div>
 
 {% if error %}
@@ -23,4 +24,6 @@
     {% include "admin/_external_services.html" %}
 {% elif tab == "server_types" %}
     {% include "admin/_server_types.html" %}
+{% elif tab == "cost_overrides" %}
+    {% include "admin/_cost_overrides.html" %}
 {% endif %}

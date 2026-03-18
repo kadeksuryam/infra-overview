@@ -1,16 +1,24 @@
 from __future__ import annotations
 
+import asyncio
+import csv
+import io
+import json
+import logging
 import os
 import secrets
-from typing import TYPE_CHECKING
+import time
+from typing import TYPE_CHECKING, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Header, Query, Request
+from fastapi.responses import StreamingResponse
 
-from app.helpers import find_customer, find_server
+from app.helpers import find_customer, find_server, flatten_servers_with_context
 
 if TYPE_CHECKING:
     from app.db import Database
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1", tags=["API v1"])
 
 # Pagination defaults
@@ -18,24 +26,63 @@ DEFAULT_PAGE_LIMIT = 50
 MAX_PAGE_LIMIT = 200
 MAX_FILTER_LENGTH = 100
 
+# In-memory TTL cache for customer data
+_CUSTOMER_CACHE_TTL = 60  # seconds
+_customer_cache: list | None = None
+_customer_cache_time: float = 0
+
+
+async def _get_cached_customers(db: Database) -> list:
+    """Load customers with in-memory TTL cache to avoid repeated DB deserialization."""
+    global _customer_cache, _customer_cache_time
+    now = time.monotonic()
+    if _customer_cache is not None and (now - _customer_cache_time) < _CUSTOMER_CACHE_TTL:
+        return _customer_cache
+    _customer_cache = await db.load_customers()
+    _customer_cache_time = now
+    return _customer_cache
+
+
+def invalidate_customer_cache() -> None:
+    """Clear the customer cache so the next call re-loads from DB."""
+    global _customer_cache, _customer_cache_time
+    _customer_cache = None
+    _customer_cache_time = 0
+
 
 def get_db(request: Request) -> Database:
     return request.app.state.db
 
 
-def require_auth(authorization: str | None = Header(None)) -> None:
+async def require_auth(request: Request, authorization: str | None = Header(None)) -> None:
     password = os.environ.get("OVERVIEW_AUTH_PASSWORD")
     if not password:
         return  # No auth configured
-    if not authorization:
-        raise HTTPException(status_code=401, detail="Authentication required")
-    # Support "Bearer <token>" or plain token
-    token = authorization.removeprefix("Bearer ").strip()
-    if not secrets.compare_digest(token, password):
-        raise HTTPException(status_code=401, detail="Invalid credentials")
+
+    # Bearer token (API clients)
+    if authorization:
+        token = authorization.removeprefix("Bearer ").strip()
+        if token and secrets.compare_digest(token, password):
+            return
+
+    # Session cookie (browser-based calls via HTMX/fetch)
+    session_cookie = request.cookies.get("session")
+    if session_cookie:
+        crypto = getattr(request.app.state, "crypto", None)
+        if crypto and crypto.verify_session_token(session_cookie):
+            # Fail closed: deny access if DB is unavailable for revocation check
+            db = getattr(request.app.state, "db", None)
+            if db:
+                token_hash = crypto.session_token_hash(session_cookie)
+                if not await db.is_session_revoked(token_hash):
+                    return
+            else:
+                logger.warning("API auth: DB unavailable, denying session-based access")
+
+    raise HTTPException(status_code=401, detail="Authentication required")
 
 
-def _paginate(items: list, limit: int, offset: int) -> dict:
+def _paginate(items: list[Any], limit: int, offset: int) -> dict[str, Any]:
     """Apply pagination and return paginated response envelope."""
     limit = min(max(1, limit), MAX_PAGE_LIMIT)
     offset = max(0, offset)
@@ -44,6 +91,7 @@ def _paginate(items: list, limit: int, offset: int) -> dict:
     return {
         "items": page_items,
         "total": total,
+        "total_filtered": total,
         "limit": limit,
         "offset": offset,
     }
@@ -62,7 +110,7 @@ async def list_customers(
     db: Database = Depends(get_db),
     _auth: None = Depends(require_auth),
 ):
-    customers = await db.load_customers()
+    customers = await _get_cached_customers(db)
     result = []
     for c in customers:
         server_count = sum(len(p.servers) for p in c.projects)
@@ -99,7 +147,7 @@ async def get_customer(
     db: Database = Depends(get_db),
     _auth: None = Depends(require_auth),
 ):
-    customers = await db.load_customers()
+    customers = await _get_cached_customers(db)
     c = find_customer(customers, slug)
     if not c:
         raise HTTPException(status_code=404, detail="Customer not found")
@@ -124,7 +172,7 @@ async def list_servers(
     db: Database = Depends(get_db),
     _auth: None = Depends(require_auth),
 ):
-    customers = await db.load_customers()
+    customers = await _get_cached_customers(db)
     servers = []
     for c in customers:
         if customer and c.slug != customer:
@@ -148,6 +196,46 @@ async def list_servers(
 
 
 @router.get(
+    "/servers/export",
+    summary="Export servers as CSV",
+    description="Export all servers as a CSV file with columns: hostname, provider, customer, project, environment, status, ip, monthly_cost.",
+    tags=["Servers"],
+    response_description="CSV file download",
+)
+async def export_servers_csv(
+    db: Database = Depends(get_db),
+    _auth: None = Depends(require_auth),
+):
+    customers = await _get_cached_customers(db)
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(["hostname", "provider", "customer", "project", "environment", "status",
+                      "server_type", "cpu_cores", "ram_gb", "disk_gb", "ip",
+                      "location", "location_city", "location_country",
+                      "included_traffic_gb", "outgoing_traffic_gb",
+                      "current_usage_eur", "monthly_cost"])
+    for entry in flatten_servers_with_context(customers):
+        s = entry["server"]
+        writer.writerow([
+            s.hostname, s.provider, entry["customer"], entry["project"],
+            s.environment or "", s.status or "",
+            s.server_type or "", s.cpu_cores or "", s.ram_gb or "", s.disk_gb or "",
+            s.ip_public or "",
+            s.location or "", s.location_city or "", s.location_country or "",
+            s.included_traffic_gb if s.included_traffic_gb is not None else "",
+            s.outgoing_traffic_gb if s.outgoing_traffic_gb is not None else "",
+            s.current_usage_eur if s.current_usage_eur is not None else "",
+            s.cost_monthly_eur or "",
+        ])
+    output.seek(0)
+    return StreamingResponse(
+        iter([output.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=servers.csv"},
+    )
+
+
+@router.get(
     "/servers/{hostname}",
     summary="Get server details",
     description="Returns full details for a single server identified by hostname, including its customer, project, and all associated resources.",
@@ -159,7 +247,7 @@ async def get_server(
     db: Database = Depends(get_db),
     _auth: None = Depends(require_auth),
 ):
-    customers = await db.load_customers()
+    customers = await _get_cached_customers(db)
     s, c, p = find_server(customers, hostname)
     if not s or not c:
         raise HTTPException(status_code=404, detail="Server not found")
@@ -186,7 +274,7 @@ async def list_resources(
     db: Database = Depends(get_db),
     _auth: None = Depends(require_auth),
 ):
-    customers = await db.load_customers()
+    customers = await _get_cached_customers(db)
     resources = []
     for c in customers:
         if customer and c.slug != customer:
@@ -233,7 +321,7 @@ async def list_services(
     db: Database = Depends(get_db),
     _auth: None = Depends(require_auth),
 ):
-    customers = await db.load_customers()
+    customers = await _get_cached_customers(db)
     services = []
     for c in customers:
         if customer and c.slug != customer:
@@ -261,7 +349,7 @@ async def list_providers(
     db: Database = Depends(get_db),
     _auth: None = Depends(require_auth),
 ):
-    customers = await db.load_customers()
+    customers = await _get_cached_customers(db)
     provider_stats: dict[str, dict] = {}
     for c in customers:
         for p in c.projects:
@@ -294,7 +382,7 @@ async def search_api(
 ):
     if len(q) < 2:
         return []
-    customers = await db.load_customers()
+    customers = await _get_cached_customers(db)
     results = []
     query = q.lower()
     for c in customers:
@@ -319,14 +407,18 @@ async def search_api(
     tags=["Health"],
     response_description="Health status with last update time and scheduler state",
 )
-async def health(db: Database = Depends(get_db), request: Request = None):
+async def health(request: Request, db: Database = Depends(get_db)):
     """Health check endpoint — verifies database connectivity."""
     last_updated = await db.get_last_updated()
-    scheduler = getattr(request.app.state, "scheduler", None) if request else None
+    scheduler = getattr(request.app.state, "scheduler", None)
+    scheduler_running = False
+    if scheduler:
+        task = getattr(scheduler, "_task", None)
+        scheduler_running = task is not None and not task.done()
     return {
         "status": "ok",
         "last_updated": last_updated,
-        "scheduler_running": scheduler is not None and scheduler._task is not None and not scheduler._task.done() if scheduler else False,
+        "scheduler_running": scheduler_running,
     }
 
 
@@ -358,11 +450,13 @@ async def list_optimizations(
     type: str | None = Query(None, max_length=MAX_FILTER_LENGTH),
     customer: str | None = Query(None, max_length=MAX_FILTER_LENGTH),
     min_savings: float | None = Query(None),
+    limit: int = Query(DEFAULT_PAGE_LIMIT, ge=1, le=MAX_PAGE_LIMIT),
+    offset: int = Query(0, ge=0),
     db: Database = Depends(get_db),
     _auth: None = Depends(require_auth),
 ):
     # Build hostname → customer slug mapping for filtering
-    customers_data = await db.load_customers()
+    customers_data = await _get_cached_customers(db)
     server_customer_map: dict[str, str] = {}
     for c in customers_data:
         for p in c.projects:
@@ -392,7 +486,7 @@ async def list_optimizations(
         }
         for s in suggestions
     ]
-    return _paginate(result, limit=100, offset=0)
+    return _paginate(result, limit=limit, offset=offset)
 
 
 @router.get(
@@ -422,6 +516,20 @@ async def list_trends(
     return _paginate(result, limit, offset)
 
 
+@router.get(
+    "/sync-status",
+    summary="Sync status",
+    description="Returns current sync state and last update time. Used by the frontend to poll for sync completion.",
+    tags=["Health"],
+    response_description="Sync status with syncing flag and last_updated timestamp",
+)
+async def sync_status(request: Request, db: Database = Depends(get_db)):
+    last_updated = await db.get_last_updated()
+    scheduler = getattr(request.app.state, "scheduler", None)
+    syncing = scheduler.is_syncing if scheduler else False
+    return {"syncing": syncing, "last_updated": last_updated}
+
+
 @router.post(
     "/refresh",
     summary="Trigger scheduler refresh",
@@ -430,9 +538,10 @@ async def list_trends(
     response_description="Confirmation that the refresh has been triggered",
 )
 async def refresh(request: Request, _auth: None = Depends(require_auth)):
+    invalidate_customer_cache()
     scheduler = getattr(request.app.state, "scheduler", None)
     if scheduler:
-        import asyncio
-        asyncio.create_task(scheduler.run_once())
+        task = asyncio.create_task(scheduler.run_once())
+        task.add_done_callback(lambda t: t.exception() if not t.cancelled() and t.exception() else None)
         return {"status": "refresh triggered"}
     raise HTTPException(status_code=503, detail="Scheduler not available")

@@ -4,7 +4,7 @@ import ipaddress
 import re
 from urllib.parse import urlparse
 
-KNOWN_PROVIDER_TYPES = {"hetzner_cloud", "hetzner_robot"}
+KNOWN_PROVIDER_TYPES = {"hetzner_cloud", "hetzner_robot", "cloudflare"}
 SLUG_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 NAME_PATTERN = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9 _\-\.]*$")
 
@@ -37,6 +37,11 @@ def validate_provider(ptype: str, name: str, creds: dict,
                 errors.append("Username is required for Hetzner Robot")
             if not creds.get("password"):
                 errors.append("Password is required for Hetzner Robot")
+        if ptype == "cloudflare":
+            if not creds.get("api_token"):
+                errors.append("API token is required for Cloudflare")
+            if not creds.get("account_id"):
+                errors.append("Account ID is required for Cloudflare")
     return errors
 
 
@@ -58,6 +63,11 @@ def validate_provider_fields(ptype: str, name: str, creds: dict,
                 field_errors["username"] = "Username is required"
             if not creds.get("password"):
                 field_errors["password"] = "Password is required"
+        if ptype == "cloudflare":
+            if not creds.get("api_token"):
+                field_errors["api_token"] = "API token is required"
+            if not creds.get("account_id"):
+                field_errors["account_id"] = "Account ID is required"
     return field_errors
 
 
@@ -133,18 +143,6 @@ def validate_connector_prometheus(enabled: bool, config: dict) -> list[str]:
     return errors
 
 
-def validate_connector_node_metrics(enabled: bool, config: dict) -> list[str]:
-    errors = []
-    for field_name in ("node_exporter_port", "cadvisor_port"):
-        port = config.get(field_name)
-        if port is not None and not (1 <= port <= 65535):
-            errors.append(f"{field_name} must be 1-65535")
-    timeout = config.get("timeout_seconds")
-    if timeout is not None and timeout < 1:
-        errors.append("Timeout must be >= 1")
-    return errors
-
-
 def validate_connector_grafana(enabled: bool, config: dict) -> list[str]:
     errors = []
     if config.get("url"):
@@ -161,15 +159,19 @@ def validate_connector_uptime_kuma(enabled: bool, config: dict) -> list[str]:
     return errors
 
 
+VALID_PROBE_MODULES = {"http_2xx", "tcp_connect", "icmp"}
+
+
 def validate_connector_healthchecks(enabled: bool, config: dict) -> list[str]:
+    """Validate probe targets for blackbox_exporter."""
     errors = []
     for ep in config.get("endpoints", []):
-        url = ep.get("url", "")
-        if url:
-            parsed = urlparse(url)
+        module = ep.get("module", "http_2xx")
+        if module not in VALID_PROBE_MODULES:
+            errors.append(f"Unknown probe module: {module}")
+        target = ep.get("target", "")
+        if module == "http_2xx" and target:
+            parsed = urlparse(target)
             if parsed.scheme not in ("http", "https"):
-                errors.append(f"Endpoint URL must be http or https: {url}")
-        status = ep.get("expected_status", 200)
-        if not (100 <= status <= 599):
-            errors.append(f"Expected status must be 100-599, got {status}")
+                errors.append(f"HTTP probe target must be http or https: {target}")
     return errors

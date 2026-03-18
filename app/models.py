@@ -65,12 +65,13 @@ class ExternalService(BaseModel):
 
 
 class HealthStatus(BaseModel):
-    source: str  # "uptime_kuma", "healthcheck"
+    source: str  # "uptime_kuma", "healthcheck", "probe"
     name: str
     status: str  # "up", "down", "degraded", "maintenance", "unknown"
     url: str | None = None
     last_check: datetime | None = None
     response_time_ms: int | None = None
+    check_type: str | None = None  # "http", "tcp", "icmp" (from blackbox module)
 
 
 class Server(BaseModel):
@@ -84,9 +85,15 @@ class Server(BaseModel):
     ip_wireguard: str | None = None
     server_type: str | None = None
     location: str | None = None
+    location_city: str | None = None
+    location_country: str | None = None
+    network_zone: str | None = None
     cpu_cores: int | None = None
     ram_gb: float | None = None
     disk_gb: int | None = None
+    included_traffic_gb: int | None = None
+    outgoing_traffic_gb: float | None = None
+    current_usage_eur: float | None = None  # billing period cost so far (provider-specific)
     roles: list[str] = Field(default_factory=list)
     containers: list[Container] = Field(default_factory=list)
     health_checks: list[HealthStatus] = Field(default_factory=list)
@@ -127,10 +134,16 @@ class DiscoveredServer(BaseModel):
     ip_private: str | None = None
     server_type: str | None = None
     location: str | None = None
+    location_city: str | None = None
+    location_country: str | None = None
+    network_zone: str | None = None
     provider_id: str | None = None
     cpu_cores: int | None = None
     ram_gb: float | None = None
     disk_gb: int | None = None
+    included_traffic_gb: int | None = None
+    outgoing_traffic_gb: float | None = None
+    current_usage_eur: float | None = None
     cost_monthly_eur: float | None = None
     cost_currency: str = "EUR"
     created: datetime | None = None
@@ -182,6 +195,7 @@ class UtilizationSummary(BaseModel):
     ram_avg_7d: float | None = None
     ram_avg_30d: float | None = None
     ram_peak_7d: float | None = None
+    data_available_days: int | None = None  # estimated days of Prometheus data
 
 
 class OptimizationSuggestion(BaseModel):

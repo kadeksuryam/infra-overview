@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from typing import TYPE_CHECKING
 
 from app.db._schema import _utc_now
@@ -15,31 +16,26 @@ logger = logging.getLogger(__name__)
 
 class SeedingMixin:
     async def is_seeded(self) -> bool:
-        if not self._pool and not self._db:
+        if not self._pool:
             return False
         count = await self._fetchval("SELECT COUNT(*) FROM admin_customers")
         return count > 0
 
     async def seed_from_config(self, config: AppConfig, crypto: Crypto) -> None:
         """One-time seed: insert customers, static hosts, external services,
-        providers (encrypt creds from env vars) from config.yaml.
+        providers (encrypt creds from env vars).
         Connector config is applied to each customer."""
-        from app.config import _resolve_env
 
-        if not self._pool and not self._db:
+        if not self._pool:
             return
 
         # Build connector kwargs from global config to apply to each customer
         conn = config.connectors
-        connector_kwargs: dict = {}
+        connector_kwargs: dict[str, object] = {}
         if conn.prometheus.url:
             connector_kwargs["prometheus_url"] = conn.prometheus.url
             if conn.prometheus.token:
                 connector_kwargs["prometheus_token"] = crypto.encrypt(conn.prometheus.token)
-        if conn.node_metrics.node_exporter_port != 9100:
-            connector_kwargs["node_exporter_port"] = conn.node_metrics.node_exporter_port
-        if conn.node_metrics.cadvisor_port != 8080:
-            connector_kwargs["cadvisor_port"] = conn.node_metrics.cadvisor_port
         if conn.grafana.url:
             connector_kwargs["grafana_url"] = conn.grafana.url
             connector_kwargs["grafana_dashboard_uid"] = conn.grafana.dashboard_uid
@@ -49,7 +45,7 @@ class SeedingMixin:
                 connector_kwargs["uptime_kuma_api_key"] = crypto.encrypt(conn.uptime_kuma.api_key)
         if conn.healthchecks.endpoints:
             eps = [
-                {"hostname": ep.hostname, "url": ep.url, "expected_status": ep.expected_status}
+                {"hostname": ep.hostname, "target": ep.url, "module": "http_2xx"}
                 for ep in conn.healthchecks.endpoints
             ]
             connector_kwargs["healthcheck_endpoints"] = crypto.encrypt(json.dumps(eps))
@@ -83,17 +79,17 @@ class SeedingMixin:
 
         # Providers (resolve _env credentials)
         for p in config.providers:
-            creds: dict = {}
+            creds: dict[str, str] = {}
             enabled = True
             if p.type == "hetzner_cloud":
-                token = _resolve_env(p.extras["token_env"]) if "token_env" in p.extras else None
+                token = os.environ.get(p.extras["token_env"]) if "token_env" in p.extras else None
                 if token:
                     creds["token"] = token
                 else:
                     enabled = False
             elif p.type == "hetzner_robot":
-                username = _resolve_env(p.extras["username_env"]) if "username_env" in p.extras else None
-                password = _resolve_env(p.extras["password_env"]) if "password_env" in p.extras else None
+                username = os.environ.get(p.extras["username_env"]) if "username_env" in p.extras else None
+                password = os.environ.get(p.extras["password_env"]) if "password_env" in p.extras else None
                 if username and password:
                     creds["username"] = username
                     creds["password"] = password
@@ -167,7 +163,7 @@ class SeedingMixin:
 
     async def build_app_config_from_db(self, crypto: Crypto, bootstrap: AppConfig) -> AppConfig:
         """Construct a full AppConfig from admin DB, using bootstrap's
-        infra_repo/poll_interval/database_path.
+        infra_repo/poll_interval/database_url.
         Connectors are per-customer and loaded separately by the scheduler."""
         from app.config import AppConfig, ConnectorsConfig
 
@@ -183,5 +179,5 @@ class SeedingMixin:
             infra_repo=bootstrap.infra_repo,
             connectors=ConnectorsConfig(),  # empty — connectors are per-customer now
             poll_interval_seconds=bootstrap.poll_interval_seconds,
-            database_path=bootstrap.database_path,
+            database_url=bootstrap.database_url,
         )

@@ -14,7 +14,6 @@ logger = logging.getLogger(__name__)
 # All connector-related columns on admin_customers
 _CONNECTOR_COLS = (
     "prometheus_url", "prometheus_token",
-    "node_exporter_port", "cadvisor_port",
     "grafana_url", "grafana_dashboard_uid",
     "uptime_kuma_url", "uptime_kuma_api_key",
     "healthcheck_endpoints", "healthcheck_timeout",
@@ -23,19 +22,19 @@ _CONNECTOR_COLS = (
 
 class AdminCustomerMixin:
     async def list_admin_customers(self) -> list[dict]:
-        if not self._pool and not self._db:
+        if not self._pool:
             return []
         return await self._fetch("SELECT * FROM admin_customers ORDER BY name")
 
     async def get_admin_customer(self, customer_id: int) -> dict | None:
-        if not self._pool and not self._db:
+        if not self._pool:
             return None
         return await self._fetchrow(
             "SELECT * FROM admin_customers WHERE id = $1", customer_id,
         )
 
     async def create_admin_customer(self, name: str, slug: str, **kwargs) -> int:
-        if not self._pool and not self._db:
+        if not self._pool:
             return 0
         now = _utc_now()
         cols = ["name", "slug", "created_at", "updated_at"]
@@ -52,7 +51,7 @@ class AdminCustomerMixin:
         )
 
     async def update_admin_customer(self, customer_id: int, name: str, slug: str, **kwargs) -> None:
-        if not self._pool and not self._db:
+        if not self._pool:
             return
         now = _utc_now()
         sets = ["name = $1", "slug = $2", "updated_at = $3"]
@@ -70,7 +69,7 @@ class AdminCustomerMixin:
         )
 
     async def delete_admin_customer(self, customer_id: int) -> None:
-        if not self._pool and not self._db:
+        if not self._pool:
             return
         await self._execute("DELETE FROM admin_customers WHERE id = $1", customer_id)
 
@@ -78,11 +77,10 @@ class AdminCustomerMixin:
         """Return {customer_slug: ConnectorsConfig} built from per-customer DB columns."""
         from app.config import (
             ConnectorsConfig, GrafanaConfig, HealthcheckConfig,
-            HealthcheckEndpoint, NodeMetricsConfig, PrometheusConfig,
-            UptimeKumaConfig,
+            PrometheusConfig, UptimeKumaConfig,
         )
 
-        if not self._pool and not self._db:
+        if not self._pool:
             return {}
         rows = await self._fetch("SELECT * FROM admin_customers")
         result: dict[str, ConnectorsConfig] = {}
@@ -96,18 +94,12 @@ class AdminCustomerMixin:
                 try:
                     prom_token = crypto.decrypt(prom_token)
                 except Exception:
-                    pass
+                    logger.warning("Failed to decrypt Prometheus token for %s — ignoring stored token", slug)
+                    prom_token = None
             prom = PrometheusConfig(
                 enabled=bool(prom_url),
                 url=prom_url,
                 token=prom_token,
-            )
-
-            # Node metrics
-            node = NodeMetricsConfig(
-                enabled=True,
-                node_exporter_port=row.get("node_exporter_port") or 9100,
-                cadvisor_port=row.get("cadvisor_port") or 8080,
             )
 
             # Grafana
@@ -123,39 +115,20 @@ class AdminCustomerMixin:
                 try:
                     uk_key = crypto.decrypt(uk_key)
                 except Exception:
-                    pass
+                    logger.warning("Failed to decrypt Uptime Kuma API key for %s — ignoring stored key", slug)
+                    uk_key = None
             uptime_kuma = UptimeKumaConfig(
                 enabled=bool(uk_url),
                 url=uk_url,
                 api_key=uk_key,
             )
 
-            # Healthchecks
-            hc_endpoints_raw = row.get("healthcheck_endpoints")
-            hc_endpoints: list[HealthcheckEndpoint] = []
-            if hc_endpoints_raw:
-                try:
-                    decrypted = hc_endpoints_raw
-                    try:
-                        decrypted = crypto.decrypt(hc_endpoints_raw)
-                    except Exception:
-                        pass
-                    for ep in json.loads(decrypted):
-                        hc_endpoints.append(HealthcheckEndpoint(
-                            hostname=ep["hostname"], url=ep["url"],
-                            expected_status=ep.get("expected_status", 200),
-                        ))
-                except (json.JSONDecodeError, KeyError, TypeError):
-                    logger.warning("Failed to parse healthcheck endpoints for %s", slug)
-            healthchecks = HealthcheckConfig(
-                enabled=bool(hc_endpoints),
-                timeout_seconds=row.get("healthcheck_timeout") or 5,
-                endpoints=hc_endpoints,
-            )
+            # Healthchecks — probe targets are now handled by blackbox_exporter
+            # via file_sd_configs, not by the app directly
+            healthchecks = HealthcheckConfig()
 
             result[slug] = ConnectorsConfig(
                 prometheus=prom,
-                node_metrics=node,
                 grafana=grafana,
                 uptime_kuma=uptime_kuma,
                 healthchecks=healthchecks,

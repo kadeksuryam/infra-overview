@@ -1,0 +1,32 @@
+<div class="flex-between mb-sm">
+    <div class="section-title" style="border:none; margin:0; padding:0;">Cost Overrides</div>
+    <button class="btn" hx-get="/admin/cost-overrides/new" hx-target="#cost-override-form-area" hx-swap="innerHTML">+ Add Override</button>
+</div>
+<p class="text-muted text-sm mb-sm">Set monthly cost for servers where pricing can't be auto-detected (e.g. Hetzner Server Auction).</p>
+
+<div id="cost-override-form-area"></div>
+
+{% if cost_overrides %}
+<div class="card">
+    <table class="tbl">
+        <thead>
+            <tr><th>Hostname</th><th>Cost (EUR/mo)</th><th>Note</th><th>Actions</th></tr>
+        </thead>
+        <tbody>
+        {% for co in cost_overrides %}
+        <tr>
+            <td>{{ co.hostname }}</td>
+            <td>&euro;{{ "%.2f"|format(co.cost_monthly_eur) }}</td>
+            <td class="text-muted">{{ co.note or '—' }}</td>
+            <td>
+                <button class="btn" hx-get="/admin/cost-overrides/{{ co.hostname }}/edit" hx-target="#cost-override-form-area" hx-swap="innerHTML">Edit</button>
+                <button class="btn btn-danger" hx-delete="/admin/cost-overrides/{{ co.hostname }}" hx-target="#admin-content" hx-confirm="Remove cost override for '{{ co.hostname|e }}'?">Delete</button>
+            </td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% else %}
+<div class="empty-state">No cost overrides. All servers use auto-detected or provider-reported pricing.</div>
+{% endif %}

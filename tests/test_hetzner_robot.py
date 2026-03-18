@@ -17,16 +17,28 @@ def provider(monkeypatch):
     return HetznerRobotProvider(config)
 
 
+def _mock_pricing(products=None):
+    """Mock the Robot pricing endpoint."""
+    if products is None:
+        products = []
+    respx.get(f"{HETZNER_ROBOT_API}/order/server/product").mock(
+        return_value=httpx.Response(200, json=products)
+    )
+
+
 @pytest.mark.asyncio
 @respx.mock
 async def test_discover_servers(provider):
+    _mock_pricing([
+        {"product": {"id": "EX44", "prices": [{"price": {"net": "51.00"}}]}},
+    ])
     respx.get(f"{HETZNER_ROBOT_API}/server").mock(
         return_value=httpx.Response(200, json=[
             {
                 "server": {
                     "server_ip": "88.99.1.1",
                     "server_name": "dedicated-01",
-                    "product": "AX41",
+                    "product": "EX44",
                     "dc": "FSN1-DC14",
                     "status": "ready",
                     "ip": ["88.99.1.1"],
@@ -43,14 +55,46 @@ async def test_discover_servers(provider):
     assert s.project == "test-robot"
     assert s.status == "running"
     assert s.ip_public == "88.99.1.1"
-    assert s.server_type == "AX41"
+    assert s.server_type == "EX44"
     assert s.location == "FSN1-DC14"
+    assert s.location_city == "Falkenstein"
+    assert s.location_country == "DE"
+    assert s.network_zone == "eu-central"
+    assert s.cost_monthly_eur == 51.0  # live API overrides static
+
+
+@pytest.mark.asyncio
+@respx.mock
+async def test_discover_servers_static_pricing_fallback(provider):
+    """When /order/server/product returns 401, fall back to static pricing table."""
+    respx.get(f"{HETZNER_ROBOT_API}/order/server/product").mock(
+        return_value=httpx.Response(401, json={"error": {"status": 401}})
+    )
+    respx.get(f"{HETZNER_ROBOT_API}/server").mock(
+        return_value=httpx.Response(200, json=[
+            {
+                "server": {
+                    "server_ip": "88.99.1.1",
+                    "server_name": "dedicated-01",
+                    "product": "EX44",
+                    "dc": "FSN1-DC14",
+                    "status": "ready",
+                    "ip": ["88.99.1.1"],
+                }
+            },
+        ])
+    )
+
+    servers = await provider.discover_servers()
+    assert len(servers) == 1
+    assert servers[0].cost_monthly_eur is None  # no static prices; use cost overrides
 
 
 @pytest.mark.asyncio
 @respx.mock
 async def test_discover_servers_basic_auth(provider):
     """Verify basic auth header is sent."""
+    _mock_pricing()
     route = respx.get(f"{HETZNER_ROBOT_API}/server").mock(
         return_value=httpx.Response(200, json=[])
     )
@@ -75,6 +119,7 @@ async def test_discover_servers_no_credentials():
 @pytest.mark.asyncio
 @respx.mock
 async def test_discover_servers_auth_failure(provider):
+    _mock_pricing()
     respx.get(f"{HETZNER_ROBOT_API}/server").mock(
         return_value=httpx.Response(401, json={"error": {"status": 401, "code": "UNAUTHORIZED"}})
     )
@@ -85,6 +130,7 @@ async def test_discover_servers_auth_failure(provider):
 @pytest.mark.asyncio
 @respx.mock
 async def test_discover_servers_timeout(provider):
+    _mock_pricing()
     respx.get(f"{HETZNER_ROBOT_API}/server").mock(side_effect=httpx.ConnectTimeout("timeout"))
     servers = await provider.discover_servers()
     assert servers == []
@@ -144,6 +190,7 @@ async def test_discover_resources_api_error(provider):
 @respx.mock
 async def test_discover_servers_string_ip(provider):
     """Robot API sometimes returns ip as a string instead of list."""
+    _mock_pricing()
     respx.get(f"{HETZNER_ROBOT_API}/server").mock(
         return_value=httpx.Response(200, json=[
             {
@@ -162,3 +209,5 @@ async def test_discover_servers_string_ip(provider):
     servers = await provider.discover_servers()
     assert len(servers) == 1
     assert servers[0].ip_public == "88.99.2.2"
+    assert servers[0].location_city == "Nuremberg"
+    assert servers[0].location_country == "DE"

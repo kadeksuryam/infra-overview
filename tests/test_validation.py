@@ -6,7 +6,6 @@ from app.admin.validation import (
     MAX_URL_LENGTH,
     validate_connector_grafana,
     validate_connector_healthchecks,
-    validate_connector_node_metrics,
     validate_connector_prometheus,
     validate_connector_uptime_kuma,
     validate_customer,
@@ -169,31 +168,6 @@ def test_validate_prometheus_https_url():
     assert validate_connector_prometheus(True, {"url": "https://prom.example.com"}) == []
 
 
-# --- Connector: Node Metrics ---
-
-def test_validate_node_metrics_valid():
-    assert validate_connector_node_metrics(True, {"node_exporter_port": 9100, "cadvisor_port": 8080}) == []
-
-
-def test_validate_node_metrics_bad_port():
-    errors = validate_connector_node_metrics(True, {"node_exporter_port": 0})
-    assert any("node_exporter_port must be 1-65535" in e for e in errors)
-
-
-def test_validate_node_metrics_port_too_high():
-    errors = validate_connector_node_metrics(True, {"cadvisor_port": 70000})
-    assert any("cadvisor_port must be 1-65535" in e for e in errors)
-
-
-def test_validate_node_metrics_bad_timeout():
-    errors = validate_connector_node_metrics(True, {"timeout_seconds": 0})
-    assert any("Timeout must be >= 1" in e for e in errors)
-
-
-def test_validate_node_metrics_defaults():
-    assert validate_connector_node_metrics(True, {}) == []
-
-
 # --- Connector: Grafana ---
 
 def test_validate_grafana_valid():
@@ -224,23 +198,33 @@ def test_validate_uptime_kuma_disabled_no_url():
     assert validate_connector_uptime_kuma(False, {}) == []
 
 
-# --- Connector: Healthchecks ---
+# --- Connector: Probe Targets ---
 
 def test_validate_healthchecks_valid():
-    config = {"endpoints": [{"url": "http://10.0.0.1/health", "expected_status": 200}]}
+    config = {"endpoints": [{"target": "http://10.0.0.1/health", "module": "http_2xx"}]}
     assert validate_connector_healthchecks(True, config) == []
 
 
 def test_validate_healthchecks_bad_scheme():
-    config = {"endpoints": [{"url": "ftp://10.0.0.1/health", "expected_status": 200}]}
+    config = {"endpoints": [{"target": "ftp://10.0.0.1/health", "module": "http_2xx"}]}
     errors = validate_connector_healthchecks(True, config)
     assert any("http or https" in e for e in errors)
 
 
-def test_validate_healthchecks_bad_status():
-    config = {"endpoints": [{"url": "http://10.0.0.1/health", "expected_status": 999}]}
+def test_validate_healthchecks_bad_module():
+    config = {"endpoints": [{"target": "http://10.0.0.1/health", "module": "invalid"}]}
     errors = validate_connector_healthchecks(True, config)
-    assert any("100-599" in e for e in errors)
+    assert any("Unknown probe module" in e for e in errors)
+
+
+def test_validate_healthchecks_tcp_target():
+    config = {"endpoints": [{"target": "10.0.0.1:5432", "module": "tcp_connect"}]}
+    assert validate_connector_healthchecks(True, config) == []
+
+
+def test_validate_healthchecks_icmp_target():
+    config = {"endpoints": [{"target": "10.0.0.1", "module": "icmp"}]}
+    assert validate_connector_healthchecks(True, config) == []
 
 
 def test_validate_healthchecks_no_endpoints():

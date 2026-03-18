@@ -6,6 +6,7 @@ import secrets
 import time
 from collections import defaultdict
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Awaitable, Callable
 
 from fastapi import FastAPI, Request, Response
@@ -13,7 +14,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
+_APP_DIR = Path(__file__).resolve().parent
+
 from app.admin.routes import router as admin_router
+from app.api.probe_targets import router as probe_targets_router
 from app.api.routes import router as api_router
 from app.config import load_config_from_env
 from app.crypto import Crypto
@@ -22,9 +26,33 @@ from app.helpers import get_client_ip
 from app.scheduler import Scheduler
 from app.web.routes import router as web_router
 
-# Configurable log level
+import json as _json
+
+
+class _JSONLogFormatter(logging.Formatter):
+    """Structured JSON log formatter for production use."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        obj = {
+            "timestamp": self.formatTime(record),
+            "level": record.levelname,
+            "logger": record.name,
+            "message": record.getMessage(),
+        }
+        if record.exc_info and record.exc_info[0]:
+            obj["exception"] = self.formatException(record.exc_info)
+        return _json.dumps(obj)
+
+
+# Configurable log level and format
 _log_level = getattr(logging, os.environ.get("LOG_LEVEL", "INFO").upper(), logging.INFO)
-logging.basicConfig(level=_log_level, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+_log_format = os.environ.get("LOG_FORMAT", "text").lower()
+if _log_format == "json":
+    _handler = logging.StreamHandler()
+    _handler.setFormatter(_JSONLogFormatter())
+    logging.basicConfig(level=_log_level, handlers=[_handler])
+else:
+    logging.basicConfig(level=_log_level, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 logger = logging.getLogger(__name__)
 
 # --- Rate limiter constants ---
@@ -86,23 +114,30 @@ _admin_limiter = RateLimiter(max_requests=ADMIN_RATE_LIMIT, window_seconds=ADMIN
 async def lifespan(app: FastAPI):
     config = load_config_from_env()
 
-    # Warn if no auth password configured
+    # Ensure auth is always enabled
     if not os.environ.get("OVERVIEW_AUTH_PASSWORD"):
+        generated = secrets.token_urlsafe(16)
+        os.environ["OVERVIEW_AUTH_PASSWORD"] = generated
         logger.warning(
-            "OVERVIEW_AUTH_PASSWORD is not set. The application is running WITHOUT authentication. "
-            "Set this variable for production deployments."
+            "OVERVIEW_AUTH_PASSWORD is not set. Generated temporary password: %s",
+            generated,
         )
+        print(f"\n{'='*60}")
+        print(f"  Generated login password: {generated}")
+        print(f"  Set OVERVIEW_AUTH_PASSWORD to use your own.")
+        print(f"{'='*60}\n")
 
-    dsn = config.database_url or config.database_path
+    dsn = config.database_url
+    if not dsn:
+        raise SystemExit("DATABASE_URL is required. Set it to a PostgreSQL connection string.")
     db = Database(dsn)
     await db.connect()
     app.state.db = db
     app.state.config = config
 
-    # Crypto for encrypting API keys
-    # In production (auth enabled), require an explicit encryption key
-    is_production = bool(os.environ.get("OVERVIEW_AUTH_PASSWORD"))
-    crypto = Crypto(require_key=is_production)
+    # Crypto for encrypting API keys at rest.
+    # Uses ENCRYPTION_KEY env var if set, otherwise auto-generates a key file.
+    crypto = Crypto()
     app.state.crypto = crypto
 
     # Start background scheduler
@@ -129,7 +164,7 @@ if _cors_origins:
         allow_headers=["Authorization", "X-CSRF-Token"],
     )
 
-app.mount("/static", StaticFiles(directory="app/static"), name="static")
+app.mount("/static", StaticFiles(directory=str(_APP_DIR / "static")), name="static")
 
 
 # Security headers middleware
@@ -184,7 +219,7 @@ async def auth_middleware(
         return await call_next(request)
 
     # Public paths — no auth required
-    if path in ("/login", "/api/v1/health"):
+    if path in ("/login", "/api/v1/health", "/api/v1/sync-status"):
         return await call_next(request)
     # Static assets / favicon
     if path.startswith("/static/") or path == "/favicon.ico":
@@ -203,7 +238,7 @@ async def auth_middleware(
     if session_cookie:
         crypto = getattr(request.app.state, "crypto", None)
         if crypto and crypto.verify_session_token(session_cookie):
-            # Check server-side revocation
+            # Check server-side revocation — fail closed if DB is unavailable
             db = getattr(request.app.state, "db", None)
             if db:
                 token_hash = crypto.session_token_hash(session_cookie)
@@ -212,7 +247,7 @@ async def auth_middleware(
                 else:
                     return await call_next(request)
             else:
-                return await call_next(request)
+                logger.warning("auth.db_unavailable ip=%s path=%s — denying session", client_ip, path)
         logger.info("auth.session_invalid ip=%s path=%s", client_ip, path)
 
     # Not authenticated — HTMX gets a redirect header
@@ -237,9 +272,11 @@ async def csrf_middleware(
     if request.method in ("GET", "HEAD", "OPTIONS"):
         return await call_next(request)
 
-    # Skip for API endpoints using Bearer auth
+    # Skip for API clients using only Bearer auth (no session cookie).
+    # If a session cookie is present, always require CSRF regardless of
+    # Authorization header to prevent CSRF bypass via spoofed Bearer header.
     auth = request.headers.get("authorization", "")
-    if auth.startswith("Bearer "):
+    if auth.startswith("Bearer ") and not request.cookies.get("session"):
         return await call_next(request)
 
     # Skip if no auth is configured (development mode)
@@ -261,17 +298,25 @@ async def csrf_middleware(
     header_token = request.headers.get("X-CSRF-Token", "")
     if not header_token or not crypto.verify_csrf_token(header_token):
         logger.warning("CSRF validation failed for %s %s", request.method, request.url.path)
+        # Generate a fresh token so the client can retry without a full page refresh
+        new_token = crypto.generate_csrf_token()
         if request.headers.get("HX-Request"):
             return Response(
-                content='<div class="alert alert-error">Session expired. Please refresh the page.</div>',
+                content='<div class="alert alert-error">Security token expired. Please try again.</div>',
                 status_code=403,
                 media_type="text/html",
+                headers={"X-New-CSRF-Token": new_token},
             )
-        return JSONResponse({"detail": "CSRF token missing or invalid"}, status_code=403)
+        return JSONResponse(
+            {"detail": "CSRF token missing or invalid"},
+            status_code=403,
+            headers={"X-New-CSRF-Token": new_token},
+        )
 
     return await call_next(request)
 
 
 app.include_router(api_router)
+app.include_router(probe_targets_router)
 app.include_router(admin_router)
 app.include_router(web_router)

@@ -1,3 +1,25 @@
+    /* === Theme toggle (dark/light) === */
+    (function() {
+        var btn = document.getElementById('theme-toggle');
+        if (!btn) return;
+        // Sun icon = currently dark, click to switch to light
+        var sunSvg = '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm0 1.5a5.5 5.5 0 1 1 0-11 5.5 5.5 0 0 1 0 11ZM8 0a.75.75 0 0 1 .75.75v1.5a.75.75 0 0 1-1.5 0V.75A.75.75 0 0 1 8 0Zm0 13a.75.75 0 0 1 .75.75v1.5a.75.75 0 0 1-1.5 0v-1.5A.75.75 0 0 1 8 13ZM2.343 2.343a.75.75 0 0 1 1.061 0l1.06 1.06a.75.75 0 0 1-1.06 1.06l-1.06-1.06a.75.75 0 0 1 0-1.06Zm9.193 9.193a.75.75 0 0 1 1.06 0l1.06 1.06a.75.75 0 0 1-1.06 1.06l-1.06-1.06a.75.75 0 0 1 0-1.06ZM0 8a.75.75 0 0 1 .75-.75h1.5a.75.75 0 0 1 0 1.5H.75A.75.75 0 0 1 0 8Zm13 0a.75.75 0 0 1 .75-.75h1.5a.75.75 0 0 1 0 1.5h-1.5A.75.75 0 0 1 13 8ZM2.343 13.657a.75.75 0 0 1 0-1.06l1.06-1.06a.75.75 0 1 1 1.06 1.06l-1.06 1.06a.75.75 0 0 1-1.06 0Zm9.193-9.193a.75.75 0 0 1 0-1.06l1.06-1.06a.75.75 0 1 1 1.06 1.06l-1.06 1.06a.75.75 0 0 1-1.06 0Z"/></svg>';
+        // Moon icon = currently light, click to switch to dark
+        var moonSvg = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12.1 22c-5.5 0-10-4.5-10-10 0-4.8 3.4-8.8 8.1-9.8.4-.1.8 0 1.1.3.3.3.3.7.2 1.1-.5 1.2-.7 2.5-.7 3.9 0 5.2 4.3 9.5 9.5 9.5.6 0 1.2-.1 1.8-.2.4-.1.9.1 1.1.4.2.4.2.8-.1 1.1C21.2 20.4 16.9 22 12.1 22z"/></svg>';
+        function updateIcon() {
+            var theme = document.documentElement.getAttribute('data-theme');
+            btn.innerHTML = theme === 'light' ? moonSvg : sunSvg;
+            btn.title = theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode';
+        }
+        updateIcon();
+        btn.addEventListener('click', function() {
+            var next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+            document.documentElement.setAttribute('data-theme', next);
+            localStorage.setItem('theme', next);
+            updateIcon();
+        });
+    })();
+
     /* === CSRF token for HTMX requests === */
     document.body.addEventListener('htmx:configRequest', function(event) {
         var meta = document.querySelector('meta[name="csrf-token"]');
@@ -93,7 +115,10 @@
         }
         searchTimeout = setTimeout(function() {
             fetch('/api/v1/search?q=' + encodeURIComponent(q))
-                .then(function(r) { return r.json(); })
+                .then(function(r) {
+                    if (!r.ok) throw new Error('HTTP ' + r.status);
+                    return r.json();
+                })
                 .then(function(data) {
                     cmdResults.innerHTML = '';
                     if (!data.length) {
@@ -109,6 +134,15 @@
                         cmdResults.appendChild(buildCmdResult(r, i));
                     });
                     cmdItems = cmdResults.querySelectorAll('.cmd-result');
+                    cmdSelectedIdx = -1;
+                })
+                .catch(function() {
+                    cmdResults.innerHTML = '';
+                    var err = document.createElement('div');
+                    err.className = 'cmd-empty';
+                    err.textContent = 'Search failed. Check your connection.';
+                    cmdResults.appendChild(err);
+                    cmdItems = [];
                     cmdSelectedIdx = -1;
                 });
         }, 150);
@@ -153,22 +187,22 @@
         var detail = e.detail || {};
         showToast(detail.message || 'Done', detail.type || 'success');
     });
-    document.body.addEventListener('htmx:afterRequest', function(e) {
-        var trigger = e.detail.xhr && e.detail.xhr.getResponseHeader('HX-Trigger');
-        if (trigger) {
-            try {
-                var parsed = JSON.parse(trigger);
-                if (parsed.showToast) showToast(parsed.showToast.message, parsed.showToast.type);
-            } catch(ex) {}
-        }
-    });
+    /* HX-Trigger showToast is handled automatically by HTMX via the showToast event listener above */
     /* HTMX error feedback */
     document.body.addEventListener('htmx:responseError', function(e) {
         var status = e.detail.xhr ? e.detail.xhr.status : 0;
+        /* Auto-recover from CSRF token expiry: server sends a fresh token in the header */
+        var newCsrf = e.detail.xhr && e.detail.xhr.getResponseHeader('X-New-CSRF-Token');
+        if (status === 403 && newCsrf) {
+            var meta = document.querySelector('meta[name="csrf-token"]');
+            if (meta) meta.content = newCsrf;
+            showToast('Security token refreshed. Please try again.', 'error');
+            return;
+        }
         if (status === 429) {
             showToast('Rate limit exceeded. Please wait and try again.', 'error');
         } else if (status === 403) {
-            showToast('Session expired. Please refresh the page.', 'error');
+            showToast('Access denied. Please refresh the page.', 'error');
         } else if (status >= 500) {
             showToast('Server error. Please try again later.', 'error');
         } else if (status > 0) {
@@ -217,12 +251,19 @@
         e.preventDefault();
         sortTable(th);
     });
-    /* Add tabindex and role to sortable headers on load */
-    document.querySelectorAll('th[data-sort]').forEach(function(th) {
-        th.setAttribute('tabindex', '0');
-        th.setAttribute('role', 'columnheader button');
-        th.setAttribute('aria-sort', 'none');
-    });
+    /* Add tabindex and role to sortable headers */
+    function initSortableHeaders() {
+        document.querySelectorAll('th[data-sort]').forEach(function(th) {
+            if (!th.hasAttribute('tabindex')) {
+                th.setAttribute('tabindex', '0');
+                th.setAttribute('role', 'columnheader');
+                th.setAttribute('aria-sort', 'none');
+            }
+        });
+    }
+    initSortableHeaders();
+    /* Re-apply after HTMX swaps inject new table headers */
+    document.body.addEventListener('htmx:afterSwap', initSortableHeaders);
 
     /* === In-page search filtering === */
     document.addEventListener('input', function(e) {
@@ -294,13 +335,135 @@
         var container = document.getElementById('hc-endpoints');
         if (!container) return;
         var row = document.createElement('div');
-        row.className = 'form-row hc-endpoint-row';
-        row.innerHTML = '<div class="form-group"><input type="text" name="ep_hostname" placeholder="Hostname"></div>' +
-            '<div class="form-group"><input type="url" name="ep_url" placeholder="http://10.1.0.3/api/ready/"></div>' +
-            '<div class="form-group" style="max-width:100px;"><input type="number" name="ep_status" value="200" placeholder="200"></div>' +
-            '<button type="button" class="btn btn-danger" data-action="remove-closest" data-target=".hc-endpoint-row" style="align-self:center;">&times;</button>';
+        row.className = 'hc-endpoint-row';
+        row.style.cssText = 'border:1px solid var(--border);border-radius:6px;padding:0.5rem;margin-bottom:0.5rem;';
+        row.innerHTML = '<div class="form-row">' +
+            '<div class="form-group"><label class="text-xs text-muted">Target</label><input type="text" name="ep_target" placeholder="http://10.1.0.3/health or 10.1.0.3:5432"></div>' +
+            '<div class="form-group" style="max-width:120px;"><label class="text-xs text-muted">Module</label><select name="ep_module"><option value="http_2xx">HTTP</option><option value="tcp_connect">TCP</option><option value="icmp">ICMP</option></select></div>' +
+            '<button type="button" class="btn btn-danger" data-action="remove-closest" data-target=".hc-endpoint-row" style="align-self:flex-end;">&times;</button>' +
+            '</div><div class="form-row">' +
+            '<div class="form-group"><label class="text-xs text-muted">Hostname</label><input type="text" name="ep_hostname" placeholder="e.g., db-prod"></div>' +
+            '<div class="form-group"><label class="text-xs text-muted">Project</label><input type="text" name="ep_project" placeholder="e.g., pv-site"></div>' +
+            '<div class="form-group"><label class="text-xs text-muted">Environment</label><input type="text" name="ep_env" placeholder="e.g., prod"></div>' +
+            '<div class="form-group"><label class="text-xs text-muted">Service</label><input type="text" name="ep_service" placeholder="e.g., postgres"></div>' +
+            '</div>';
         container.appendChild(row);
     }
+
+    /* === Data freshness indicator === */
+    function updateFreshness() {
+        var el = document.querySelector('.header-updated[data-timestamp]');
+        if (!el) return;
+        var ts = el.getAttribute('data-timestamp');
+        if (!ts) return;
+        var d = new Date(ts);
+        if (isNaN(d.getTime())) return;
+        var diffMs = Date.now() - d.getTime();
+        var diffMin = Math.floor(diffMs / 60000);
+        var label;
+        if (diffMin < 1) label = 'just now';
+        else if (diffMin < 60) label = diffMin + 'm ago';
+        else if (diffMin < 1440) label = Math.floor(diffMin / 60) + 'h ago';
+        else label = Math.floor(diffMin / 1440) + 'd ago';
+        el.textContent = label;
+        el.classList.remove('freshness-ok', 'freshness-warn', 'freshness-stale');
+        if (diffMin < 5) el.classList.add('freshness-ok');
+        else if (diffMin < 30) el.classList.add('freshness-warn');
+        else el.classList.add('freshness-stale');
+    }
+    updateFreshness();
+    setInterval(updateFreshness, 30000);
+
+    /* === Sync status polling & auto-refresh === */
+    var _syncPollTimer = null;
+    var _knownLastUpdated = (function() {
+        var el = document.querySelector('.header-updated[data-timestamp]');
+        return el ? el.getAttribute('data-timestamp') : null;
+    })();
+
+    function setSyncBtn(syncing) {
+        var btn = document.getElementById('sync-btn');
+        if (btn) {
+            if (syncing) btn.classList.add('syncing');
+            else btn.classList.remove('syncing');
+        }
+    }
+
+    function pollSyncStatus() {
+        fetch('/api/v1/sync-status')
+            .then(function(r) { return r.ok ? r.json() : null; })
+            .then(function(data) {
+                if (!data) { stopSyncPolling(); return; }
+                setSyncBtn(data.syncing);
+                if (!data.syncing) {
+                    stopSyncPolling();
+                    if (data.last_updated && data.last_updated !== _knownLastUpdated) {
+                        _knownLastUpdated = data.last_updated;
+                        var el = document.querySelector('.header-updated[data-timestamp]');
+                        if (el) el.setAttribute('data-timestamp', data.last_updated);
+                        updateFreshness();
+                        var content = document.getElementById('content');
+                        if (content) {
+                            htmx.ajax('GET', window.location.href, {target: '#content', swap: 'innerHTML'});
+                        }
+                        showToast('Dashboard updated', 'success');
+                    } else {
+                        showToast('Sync complete', 'success');
+                    }
+                }
+            })
+            .catch(function() { stopSyncPolling(); });
+    }
+
+    function startSyncPolling() {
+        if (_syncPollTimer) return;
+        setSyncBtn(true);
+        _syncPollTimer = setInterval(pollSyncStatus, 3000);
+    }
+
+    function stopSyncPolling() {
+        setSyncBtn(false);
+        if (_syncPollTimer) {
+            clearInterval(_syncPollTimer);
+            _syncPollTimer = null;
+        }
+    }
+
+    // Start polling when admin saves trigger syncStarted, or sync button is clicked
+    document.body.addEventListener('syncStarted', function() {
+        showToast('Syncing...', 'info');
+        startSyncPolling();
+    });
+    document.body.addEventListener('htmx:afterRequest', function(e) {
+        if (e.detail.elt && e.detail.elt.id === 'sync-btn') {
+            if (e.detail.successful) {
+                showToast('Syncing...', 'info');
+                startSyncPolling();
+            } else {
+                showToast('Sync failed (HTTP ' + (e.detail.xhr ? e.detail.xhr.status : '?') + ')', 'error');
+            }
+        }
+    });
+
+    /* === Background sync auto-refresh === */
+    setInterval(function() {
+        fetch('/api/v1/sync-status')
+            .then(function(r) { return r.ok ? r.json() : null; })
+            .then(function(data) {
+                if (!data || data.syncing) return;
+                if (data.last_updated && data.last_updated !== _knownLastUpdated) {
+                    _knownLastUpdated = data.last_updated;
+                    var el = document.querySelector('.header-updated[data-timestamp]');
+                    if (el) el.setAttribute('data-timestamp', data.last_updated);
+                    updateFreshness();
+                    var content = document.getElementById('content');
+                    if (content) {
+                        htmx.ajax('GET', window.location.href, {target: '#content', swap: 'innerHTML'});
+                    }
+                }
+            })
+            .catch(function() {});
+    }, 30000);
 
     /* === Filter chips === */
     document.addEventListener('click', function(e) {

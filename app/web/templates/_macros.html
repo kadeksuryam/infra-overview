@@ -17,32 +17,51 @@
 
 {# Cost display #}
 {% macro cost(amount, suffix="/mo", currency="EUR") -%}
-{% if amount %}<span class="cost">{{ currency_symbol(currency) }}{{ "%.0f"|format(amount) }}{{ suffix }}</span>{% else %}&mdash;{% endif %}
+{% if amount is not none and amount is number %}<span class="cost">{{ currency_symbol(currency) }}{{ "%.0f"|format(amount) }}{{ suffix }}</span>{% else %}&mdash;{% endif %}
 {%- endmacro %}
 
 {# Cost display with decimals #}
 {% macro cost_precise(amount, suffix="/mo", currency="EUR") -%}
-{% if amount %}<span class="cost">{{ currency_symbol(currency) }}{{ "%.2f"|format(amount) }}{{ suffix }}</span>{% else %}&mdash;{% endif %}
+{% if amount is not none and amount is number %}<span class="cost">{{ currency_symbol(currency) }}{{ "%.2f"|format(amount) }}{{ suffix }}</span>{% else %}&mdash;{% endif %}
 {%- endmacro %}
 
 {# Format resource details dict as readable text #}
-{% macro resource_details(details) -%}
+{% macro resource_details(details, rtype='') -%}
 {% if details is mapping -%}
-{% for k, v in details.items() %}{{ k }}: {{ v }}{% if not loop.last %}, {% endif %}{% endfor %}
+{%- if rtype == 'r2' -%}
+{{ "%.1f"|format(details.get('storage_gb', 0)) }} GB storage · {{ "{:,}".format(details.get('class_a_ops', 0)) }} class A ops · {{ "{:,}".format(details.get('class_b_ops', 0)) }} class B ops
+{%- elif rtype == 'zone' -%}
+{{ details.get('plan', 'free')|title }} plan{% if details.get('status') %} · {{ details.get('status') }}{% endif %}
+{%- elif rtype == 'worker' -%}
+{{ "{:,}".format(details.get('requests_current_month', 0)) }} requests this month
+{%- elif rtype == 'domain' -%}
+{% if details.get('expires_at') %}Expires {{ details.get('expires_at')[:10] }}{% endif %}{% if details.get('auto_renew') %} · Auto-renew{% endif %}{% if details.get('renewal_fee_usd') %} · ${{ "%.2f"|format(details.get('renewal_fee_usd', 0)) }}/yr{% endif %}
+{%- elif rtype == 'pages_project' -%}
+{% if details.get('subdomain') %}{{ details.get('subdomain') }}{% else %}&mdash;{% endif %}
+{%- else -%}
+{% set skip = ['cost_usd', 'exchange_rate', 'free_tier', 'storage_bytes', 'renewal_fee_usd', 'monthly_cost_usd'] -%}
+{% for k, v in details.items() if k not in skip %}{{ k }}: {{ v }}{% if not loop.last %}, {% endif %}{% endfor %}
+{%- endif -%}
 {%- else -%}
 {{ details or '—' }}
 {%- endif -%}
 {%- endmacro %}
 
+{# Human-readable resource type label #}
+{% macro resource_type_label(rtype) -%}
+{% if rtype == 'r2' %}R2 Storage{% elif rtype == 'zone' %}Zone{% elif rtype == 'domain' %}Domain{% elif rtype == 'worker' %}Worker{% elif rtype == 'pages_project' %}Pages{% elif rtype == 'volume' %}Volume{% elif rtype == 'floating_ip' %}Floating IP{% elif rtype == 'network' %}Network{% elif rtype == 'storage_box' %}Storage Box{% else %}{{ rtype|replace('_', ' ')|title }}{% endif %}
+{%- endmacro %}
+
 {# Gauge bar for percentage values #}
 {% macro gauge(percent) -%}
-{% set cls = "gauge-ok" if percent < 70 else ("gauge-warn" if percent < 90 else "gauge-crit") %}
-<div class="gauge"><div class="gauge-fill {{ cls }}" style="width:{{ percent|round(1) }}%"></div></div>
+{% set clamped = [0, [percent, 100]|min]|max %}
+{% set cls = "gauge-ok" if clamped < 70 else ("gauge-warn" if clamped < 90 else "gauge-crit") %}
+<div class="gauge"><div class="gauge-fill {{ cls }}" style="width:{{ clamped|round(1) }}%"></div></div>
 {%- endmacro %}
 
 {# Format bytes to human readable #}
 {% macro human_bytes(b) -%}
-{% if b is none %}&mdash;{% elif b >= 1073741824 %}{{ "%.1f"|format(b / 1073741824) }} GB{% elif b >= 1048576 %}{{ "%.1f"|format(b / 1048576) }} MB{% elif b >= 1024 %}{{ "%.1f"|format(b / 1024) }} KB{% else %}{{ b }} B{% endif %}
+{% if b is none %}&mdash;{% elif b >= 1073741824 %}{{ "%.1f"|format(b / 1073741824) }} GB{% elif b >= 1048576 %}{{ "%.1f"|format(b / 1048576) }} MB{% elif b >= 1024 %}{{ "%.1f"|format(b / 1024) }} KB{% else %}{{ "%.1f"|format(b) }} B{% endif %}
 {%- endmacro %}
 
 {# Format seconds to human readable uptime #}
@@ -53,8 +72,8 @@
 {# IP addresses line (handles missing values without stray separators) #}
 {% macro ip_list(server) -%}
 {% set ips = [] -%}
-{% if server.ip_public %}{% if ips.append("Public: " ~ (server.ip_public|e)) %}{% endif %}{% endif -%}
-{% if server.ip_private %}{% if ips.append("Private: " ~ (server.ip_private|e)) %}{% endif %}{% endif -%}
-{% if server.ip_wireguard %}{% if ips.append("WG: " ~ (server.ip_wireguard|e)) %}{% endif %}{% endif -%}
-{{ ips|join(' &middot; ') }}
+{% if server.ip_public %}{% if ips.append("Public: " ~ server.ip_public) %}{% endif %}{% endif -%}
+{% if server.ip_private %}{% if ips.append("Private: " ~ server.ip_private) %}{% endif %}{% endif -%}
+{% if server.ip_wireguard %}{% if ips.append("WG: " ~ server.ip_wireguard) %}{% endif %}{% endif -%}
+{{ ips|join(' · ') }}
 {%- endmacro %}

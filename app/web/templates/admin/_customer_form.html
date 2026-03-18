@@ -57,46 +57,54 @@
             </div>
         </details>
 
-        <details class="mt-sm">
-            <summary class="form-section-title">Node Metrics</summary>
-            <small class="text-muted" style="display:block;margin-bottom:0.5rem;">Direct scrape ports (used as fallback when Prometheus is not configured)</small>
-            <div class="form-row">
-                <div class="form-group">
-                    <label>Node Exporter Port</label>
-                    <input type="number" name="node_exporter_port" value="{{ customer.node_exporter_port if customer and customer.node_exporter_port else 9100 }}" min="1" max="65535">
-                </div>
-                <div class="form-group">
-                    <label>cAdvisor Port</label>
-                    <input type="number" name="cadvisor_port" value="{{ customer.cadvisor_port if customer and customer.cadvisor_port else 8080 }}" min="1" max="65535">
-                </div>
-            </div>
-        </details>
-
         <details class="mt-sm" {% if customer and customer.get('hc_endpoints_list') %}open{% endif %}>
-            <summary class="form-section-title">Healthchecks {% if customer and customer.get('hc_endpoints_list') %}<span class="dot dot-running"></span>{% endif %}</summary>
-            <div class="form-group">
-                <label>Timeout (seconds)</label>
-                <input type="number" name="healthcheck_timeout" value="{{ customer.healthcheck_timeout if customer and customer.healthcheck_timeout else 5 }}" min="1" max="30" style="max-width:100px;">
-            </div>
+            <summary class="form-section-title">Probe Targets {% if customer and customer.get('hc_endpoints_list') %}<span class="dot dot-running"></span>{% endif %}</summary>
+            <p class="text-muted text-sm" style="margin:0.25rem 0 0.5rem;">Targets probed by blackbox_exporter via Prometheus. HTTP targets use the full URL, TCP/ICMP use host:port or IP.</p>
             <div id="hc-endpoints">
-                <label>Endpoints</label>
+                <label>Targets</label>
                 {% set endpoints = customer.get('hc_endpoints_list', []) if customer else [] %}
                 {% for ep in endpoints %}
-                <div class="form-row hc-endpoint-row">
-                    <div class="form-group"><input type="text" name="ep_hostname" value="{{ ep.hostname }}" placeholder="Hostname"></div>
-                    <div class="form-group"><input type="url" name="ep_url" value="{{ ep.url }}" placeholder="http://10.1.0.3/health"></div>
-                    <div class="form-group" style="max-width:100px;"><input type="number" name="ep_status" value="{{ ep.expected_status|default(200) }}" placeholder="200"></div>
-                    <button type="button" class="btn btn-danger" data-action="remove-closest" data-target=".hc-endpoint-row" style="align-self:center;">&times;</button>
+                <div class="hc-endpoint-row" style="border:1px solid var(--border);border-radius:6px;padding:0.5rem;margin-bottom:0.5rem;">
+                    <div class="form-row">
+                        <div class="form-group"><label class="text-xs text-muted">Target</label><input type="text" name="ep_target" value="{{ ep.url or ep.target or '' }}" placeholder="http://10.1.0.3/health or 10.1.0.3:5432"></div>
+                        <div class="form-group" style="max-width:120px;"><label class="text-xs text-muted">Module</label>
+                            <select name="ep_module">
+                                <option value="http_2xx" {% if ep.get('module', 'http_2xx') == 'http_2xx' %}selected{% endif %}>HTTP</option>
+                                <option value="tcp_connect" {% if ep.get('module') == 'tcp_connect' %}selected{% endif %}>TCP</option>
+                                <option value="icmp" {% if ep.get('module') == 'icmp' %}selected{% endif %}>ICMP</option>
+                            </select>
+                        </div>
+                        <button type="button" class="btn btn-danger" data-action="remove-closest" data-target=".hc-endpoint-row" style="align-self:flex-end;">&times;</button>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group"><label class="text-xs text-muted">Hostname</label><input type="text" name="ep_hostname" value="{{ ep.hostname }}" placeholder="e.g., db-prod"></div>
+                        <div class="form-group"><label class="text-xs text-muted">Project</label><input type="text" name="ep_project" value="{{ ep.get('project', '') }}" placeholder="e.g., pv-site"></div>
+                        <div class="form-group"><label class="text-xs text-muted">Environment</label><input type="text" name="ep_env" value="{{ ep.get('env', '') }}" placeholder="e.g., prod"></div>
+                        <div class="form-group"><label class="text-xs text-muted">Service</label><input type="text" name="ep_service" value="{{ ep.get('service', '') }}" placeholder="e.g., postgres"></div>
+                    </div>
                 </div>
                 {% endfor %}
-                <div class="form-row hc-endpoint-row">
-                    <div class="form-group"><input type="text" name="ep_hostname" placeholder="Hostname"></div>
-                    <div class="form-group"><input type="url" name="ep_url" placeholder="http://10.1.0.3/health"></div>
-                    <div class="form-group" style="max-width:100px;"><input type="number" name="ep_status" value="200" placeholder="200"></div>
-                    <button type="button" class="btn btn-danger" data-action="remove-closest" data-target=".hc-endpoint-row" style="align-self:center;">&times;</button>
+                <div class="hc-endpoint-row" style="border:1px solid var(--border);border-radius:6px;padding:0.5rem;margin-bottom:0.5rem;">
+                    <div class="form-row">
+                        <div class="form-group"><label class="text-xs text-muted">Target</label><input type="text" name="ep_target" placeholder="http://10.1.0.3/health or 10.1.0.3:5432"></div>
+                        <div class="form-group" style="max-width:120px;"><label class="text-xs text-muted">Module</label>
+                            <select name="ep_module">
+                                <option value="http_2xx">HTTP</option>
+                                <option value="tcp_connect">TCP</option>
+                                <option value="icmp">ICMP</option>
+                            </select>
+                        </div>
+                        <button type="button" class="btn btn-danger" data-action="remove-closest" data-target=".hc-endpoint-row" style="align-self:flex-end;">&times;</button>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group"><label class="text-xs text-muted">Hostname</label><input type="text" name="ep_hostname" placeholder="e.g., db-prod"></div>
+                        <div class="form-group"><label class="text-xs text-muted">Project</label><input type="text" name="ep_project" placeholder="e.g., pv-site"></div>
+                        <div class="form-group"><label class="text-xs text-muted">Environment</label><input type="text" name="ep_env" placeholder="e.g., prod"></div>
+                        <div class="form-group"><label class="text-xs text-muted">Service</label><input type="text" name="ep_service" placeholder="e.g., postgres"></div>
+                    </div>
                 </div>
             </div>
-            <button type="button" class="btn" data-action="add-endpoint-row" style="margin-top:0.25rem;">+ Add Endpoint</button>
+            <button type="button" class="btn" data-action="add-endpoint-row" style="margin-top:0.25rem;">+ Add Target</button>
         </details>
 
         <div class="form-actions mt-sm">

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import badge, status_dot, cost, resource_details %}
+{% from "_macros.html" import badge, status_dot, cost, resource_details, resource_type_label %}
 {% block title %}{{ customer.name }} - Infrastructure Overview{% endblock %}
 {% block content %}
 <div class="breadcrumb">
@@ -47,23 +47,28 @@
 {% endif %}
 
 {% for proj in customer.projects %}
+{% set pc = namespace(total=0.0) %}
+{% for s in proj.servers %}{% if s.cost_monthly_eur %}{% set pc.total = pc.total + s.cost_monthly_eur %}{% endif %}{% endfor %}
+{% for r in proj.resources %}{% if r.cost_monthly_eur %}{% set pc.total = pc.total + r.cost_monthly_eur %}{% endif %}{% endfor %}
+{% for es in proj.external_services %}{% if es.cost_monthly_eur %}{% set pc.total = pc.total + es.cost_monthly_eur %}{% endif %}{% endfor %}
 <div class="card">
-    <div class="card-title mb-sm">{{ proj.name }}</div>
+    <div class="flex-between mb-sm">
+        <div class="card-title">{{ proj.name }}</div>
+        {% if pc.total > 0 %}<span class="cost">&euro;{{ "%.0f"|format(pc.total) }}/mo</span>{% endif %}
+    </div>
 
     {% if proj.servers %}
     <div class="tbl-wrap">
     <table class="tbl">
-        <thead><tr><th>Env</th><th>Hostname</th><th>Status</th><th>Provider</th><th class="hide-mobile">Type</th><th class="hide-mobile">Specs</th><th class="hide-mobile">Containers</th><th>Cost</th></tr></thead>
+        <thead><tr><th>Hostname</th><th>Status</th><th>Provider</th><th class="hide-mobile">Type</th><th class="hide-mobile">Specs</th><th>Cost</th></tr></thead>
         <tbody>
         {% for s in proj.servers %}
         <tr>
-            <td>{{ s.environment or '—' }}</td>
             <td><a href="/server/{{ s.hostname }}">{{ s.hostname }}</a></td>
             <td>{{ status_dot(s.status) }}</td>
             <td>{{ badge(s.provider) }}</td>
             <td class="hide-mobile">{{ s.server_type or '—' }}</td>
             <td class="hide-mobile">{% if s.cpu_cores %}{{ s.cpu_cores }}C / {{ s.ram_gb }}G{% if s.disk_gb %} / {{ s.disk_gb }}GB{% endif %}{% else %}&mdash;{% endif %}</td>
-            <td class="hide-mobile">{{ s.containers|length if s.containers else '—' }}</td>
             <td>{{ cost(s.cost_monthly_eur, '', s.cost_currency) }}</td>
         </tr>
         {% endfor %}
@@ -83,10 +88,10 @@
             <tbody>
             {% for r in proj.resources %}
             <tr>
-                <td>{{ r.type }}</td>
+                <td>{{ resource_type_label(r.type) }}</td>
                 <td>{{ r.name }}</td>
                 <td>{{ badge(r.provider) }}</td>
-                <td class="hide-mobile">{{ resource_details(r.details) }}</td>
+                <td class="hide-mobile">{{ resource_details(r.details, r.type) }}</td>
                 <td>{{ cost(r.cost_monthly_eur, '') }}</td>
             </tr>
             {% endfor %}

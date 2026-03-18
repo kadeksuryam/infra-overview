@@ -10,8 +10,9 @@ from app.config import AppConfig, ConnectorsConfig
 from app.connectors import create_connectors
 from app.crypto import Crypto
 from app.db import Database
+from app.health.tracker import HealthTracker
 from app.helpers import flatten_servers
-from app.models import ConnectorResult, DiscoveredResource, DiscoveredServer, HostConfig, Server
+from app.models import ConnectorResult, Customer, DiscoveredResource, DiscoveredServer, HostConfig, Server
 from app.providers import create_provider
 from app.reconciler import reconcile
 
@@ -20,6 +21,7 @@ logger = logging.getLogger(__name__)
 _SENSITIVE_KEYS = {"token", "password", "api_key", "secret", "credentials"}
 _DISCOVERY_TIMEOUT = 120  # seconds per provider discovery phase
 _CONNECTOR_TIMEOUT = 60   # seconds per connector phase
+_PROVIDER_CONCURRENCY = 5  # max concurrent provider discovery tasks
 
 
 def _sanitize_error(msg: str) -> str:
@@ -47,13 +49,18 @@ class Scheduler:
         self.crypto = crypto
         self._task: asyncio.Task | None = None
         self._lock = asyncio.Lock()
+        self._syncing = False
+
+    @property
+    def is_syncing(self) -> bool:
+        return self._syncing
 
     async def run_once(self) -> None:
         """Run a single collection cycle, skipping if one is already running.
 
         Uses a local asyncio.Lock for in-process reentrancy and a PostgreSQL
         advisory lock so only one replica in a multi-replica K8s deployment
-        runs collection at a time. The advisory lock is a no-op for SQLite.
+        runs collection at a time.
         """
         if self._lock.locked():
             logger.info("Skipping run_once — already in progress")
@@ -63,9 +70,11 @@ class Scheduler:
             if not acquired:
                 logger.info("Skipping run_once — another replica holds the advisory lock")
                 return
+            self._syncing = True
             try:
                 await self._run_once_inner()
             finally:
+                self._syncing = False
                 await self.db.release_advisory_lock()
 
     async def _discover_from_providers(
@@ -89,12 +98,22 @@ class Scheduler:
                 logger.error("Failed to create provider %s: %s", pc.name, _sanitize_error(str(e)))
                 provider_errors[pc.name] = str(e)
 
+        sem = asyncio.Semaphore(_PROVIDER_CONCURRENCY)
+
+        async def _limited_discover_servers(p):
+            async with sem:
+                return await asyncio.wait_for(p.discover_servers(), timeout=_DISCOVERY_TIMEOUT)
+
+        async def _limited_discover_resources(p):
+            async with sem:
+                return await asyncio.wait_for(p.discover_resources(), timeout=_DISCOVERY_TIMEOUT)
+
         server_results = await asyncio.gather(
-            *[asyncio.wait_for(p.discover_servers(), timeout=_DISCOVERY_TIMEOUT) for p in providers],
+            *[_limited_discover_servers(p) for p in providers],
             return_exceptions=True,
         )
         resource_results = await asyncio.gather(
-            *[asyncio.wait_for(p.discover_resources(), timeout=_DISCOVERY_TIMEOUT) for p in providers],
+            *[_limited_discover_resources(p) for p in providers],
             return_exceptions=True,
         )
 
@@ -128,15 +147,15 @@ class Scheduler:
 
         return all_servers, all_resources, providers
 
-    def _collect_host_configs(self, errors: list[str]) -> tuple[list[HostConfig], dict[str, str]]:
+    async def _collect_host_configs(self, errors: list[str]) -> tuple[list[HostConfig], dict[str, str]]:
         """Collect host configs and WireGuard peers from infra repo."""
         host_configs: list[HostConfig] = []
         wg_peers: dict[str, str] = {}
         if self.config.infra_repo:
             try:
                 collector = HostcfgCollector(self.config.infra_repo.hostcfg_path)
-                host_configs = collector.collect_hosts()
-                wg_peers = collector.collect_peers(self.config.infra_repo.peers_path)
+                host_configs = await collector.collect_hosts()
+                wg_peers = await collector.collect_peers(self.config.infra_repo.peers_path)
             except Exception as e:
                 errors.append(f"Hostcfg collection failed: {e}")
                 logger.exception("Hostcfg collection failed")
@@ -176,6 +195,10 @@ class Scheduler:
                     logger.warning("%s for %s failed: %s", connector_name, c.slug, sanitized)
                 else:
                     all_results.extend(outcome)
+
+            # Close connector HTTP clients
+            for conn in connectors:
+                await conn.close()
 
         return all_results
 
@@ -224,10 +247,10 @@ class Scheduler:
                     weekly_data = await client.collect_weekly_trends(servers)
                     for hostname, metrics in weekly_data.items():
                         all_trends.extend(compute_trends(hostname, metrics))
-                except Exception as e:
+                except (httpx.HTTPError, KeyError, ValueError) as e:
                     logger.warning("Failed to compute trends for %s: %s", c.slug, e)
 
-            except Exception as e:
+            except (httpx.HTTPError, KeyError, ValueError) as e:
                 logger.warning("Failed to collect utilization for %s: %s", c.slug, e)
 
         # Store aggregated results
@@ -241,15 +264,47 @@ class Scheduler:
         if all_trends:
             await self.db.store_trends(all_trends)
 
+    async def _record_health_history(
+        self,
+        customers: list[Customer],
+        connector_results: list[ConnectorResult],
+    ) -> None:
+        """Record health check results and track incidents."""
+        # Build hostname -> customer_slug map
+        host_to_customer: dict[str, str] = {}
+        for c in customers:
+            for p in c.projects:
+                for s in p.servers:
+                    host_to_customer[s.hostname] = c.slug
+
+        # Filter results that have health_checks
+        tracker = HealthTracker(self.db)
+        for result in connector_results:
+            if not result.health_checks:
+                continue
+            customer_slug = host_to_customer.get(result.hostname, "unknown")
+            try:
+                await tracker.record_and_track(customer_slug, result.hostname, result.health_checks)
+            except Exception:
+                logger.warning(
+                    "Failed to record health history for %s", result.hostname, exc_info=True,
+                )
+
+        try:
+            await tracker.prune()
+        except Exception:
+            logger.warning("Failed to prune health history", exc_info=True)
+
     async def _run_once_inner(self) -> None:
         run_id = await self.db.log_collection_run("running")
         errors: list[str] = []
+        providers: list = []
         try:
             merged_config = await self.db.build_app_config_from_db(self.crypto, self.config)
             customer_connectors = await self.db.load_customer_connectors_map(self.crypto)
 
             all_servers, all_resources, providers = await self._discover_from_providers(errors)
-            host_configs, wg_peers = self._collect_host_configs(errors)
+            host_configs, wg_peers = await self._collect_host_configs(errors)
 
             # Build preliminary server list
             preliminary = reconcile(
@@ -268,7 +323,25 @@ class Scheduler:
                 host_configs, wg_peers, connector_results,
             )
 
+            # Apply cost overrides from admin settings
+            cost_overrides = await self.db.load_cost_overrides_map()
+            if cost_overrides:
+                for c in customers:
+                    for p in c.projects:
+                        for s in p.servers:
+                            if s.hostname in cost_overrides:
+                                s.cost_monthly_eur = cost_overrides[s.hostname]
+                        # Recalculate project total
+                        proj_cost = sum(s.cost_monthly_eur or 0 for s in p.servers)
+                        proj_cost += sum(r.cost_monthly_eur or 0 for r in p.resources)
+                        proj_cost += sum(es.cost_monthly_eur or 0 for es in p.external_services)
+                        p.total_cost_monthly_eur = proj_cost if proj_cost > 0 else None
+                    cust_cost = sum(p.total_cost_monthly_eur or 0 for p in c.projects)
+                    c.total_cost_monthly_eur = cust_cost if cust_cost > 0 else None
+
             await self._cache_optimizations(customers, customer_connectors, providers)
+
+            await self._record_health_history(customers, connector_results)
 
             await self.db.store_customers(customers)
             await self.db.prune_collection_runs()
@@ -277,16 +350,23 @@ class Scheduler:
             await self.db.finish_collection_run(run_id, status, errors if errors else None)
             logger.info("Collection run %d finished: %s", run_id, status)
 
-        except Exception as e:
+        except Exception as e:  # catch-all: persist any failure to the collection_runs table
             errors.append(str(e))
             await self.db.finish_collection_run(run_id, "failed", errors)
             logger.exception("Collection run %d failed", run_id)
+        finally:
+            # Close provider HTTP clients
+            for p in providers:
+                try:
+                    await p.close()
+                except Exception:  # best-effort cleanup
+                    pass
 
     async def _loop(self) -> None:
         while True:
             try:
                 await self.run_once()
-            except Exception:
+            except Exception:  # catch-all: scheduler loop must not die on transient errors
                 logger.exception("Scheduler loop error")
             await asyncio.sleep(self.config.poll_interval_seconds)
 

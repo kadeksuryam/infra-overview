@@ -1,0 +1,34 @@
+<div class="card mt-sm">
+    {% if error %}<div class="alert alert-error">{{ error }}</div>{% endif %}
+    <form hx-post="/admin/cost-overrides" hx-target="#admin-content" hx-swap="innerHTML">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        {% if editing %}<input type="hidden" name="original_hostname" value="{{ override.hostname }}">{% endif %}
+        <div class="form-row">
+            <div class="form-group">
+                <label>Hostname</label>
+                {% if editing %}
+                <input type="text" name="hostname" value="{{ override.hostname }}" readonly style="opacity:0.7;">
+                {% else %}
+                <select name="hostname" required>
+                    <option value="">Select a server...</option>
+                    {% for h in all_hostnames|default([]) %}
+                    <option value="{{ h }}" {% if override and override.hostname == h %}selected{% endif %}>{{ h }}</option>
+                    {% endfor %}
+                </select>
+                {% endif %}
+            </div>
+            <div class="form-group" style="max-width:150px;">
+                <label>Cost (EUR/mo)</label>
+                <input type="number" name="cost_monthly_eur" value="{{ '%.2f'|format(override.cost_monthly_eur) if override and override.cost_monthly_eur else '' }}" required step="0.01" min="0" placeholder="29.00">
+            </div>
+            <div class="form-group">
+                <label>Note</label>
+                <input type="text" name="note" value="{{ override.note if override and override.note else '' }}" placeholder="e.g., Server Auction #12345">
+            </div>
+        </div>
+        <div class="form-actions mt-sm">
+            <button type="submit" class="btn btn-primary">{{ 'Update' if editing else 'Save' }}</button>
+            <button type="button" class="btn" data-action="clear-closest" data-target="#cost-override-form-area">Cancel</button>
+        </div>
+    </form>
+</div>

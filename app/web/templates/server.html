@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import badge, status_dot, cost_precise, resource_details, ip_list, gauge, human_bytes, human_uptime %}
+{% from "_macros.html" import badge, status_dot, cost_precise, resource_details, resource_type_label, ip_list, gauge, human_bytes, human_uptime %}
 {% block title %}{{ server.hostname }} - Infrastructure Overview{% endblock %}
 {% block content %}
 <div class="breadcrumb">
@@ -35,11 +35,15 @@
         <span class="detail-value">{{ status_dot(server.status) }}</span>
         {% if server.location %}
         <span class="detail-label">Location</span>
-        <span class="detail-value">{{ server.location }}</span>
+        <span class="detail-value">{% if server.location_country %}{{ server.location_country|country_flag }} {% endif %}{{ server.location }}{% if server.location_city %} &middot; {{ server.location_city }}{% if server.location_country %}, {{ server.location_country }}{% endif %}{% endif %}{% if server.network_zone %} <span class="text-muted">({{ server.network_zone }})</span>{% endif %}</span>
         {% endif %}
-        {% if server.cost_monthly_eur %}
+        {% if server.included_traffic_gb is not none %}
+        <span class="detail-label">Traffic</span>
+        <span class="detail-value">{% if server.outgoing_traffic_gb is not none %}{{ "%.1f"|format(server.outgoing_traffic_gb) }}{% else %}0{% endif %} / {{ (server.included_traffic_gb / 1024)|round(0)|int }} TB outgoing</span>
+        {% endif %}
+        {% if server.cost_monthly_eur or server.current_usage_eur is not none %}
         <span class="detail-label">Cost</span>
-        <span class="detail-value">{{ cost_precise(server.cost_monthly_eur, '/mo', server.cost_currency) }}</span>
+        <span class="detail-value">{% if server.cost_monthly_eur %}{{ cost_precise(server.cost_monthly_eur, '/mo', server.cost_currency) }}{% endif %}{% if server.current_usage_eur is not none %}{% if server.cost_monthly_eur %} &middot; {% endif %}&euro;{{ "%.2f"|format(server.current_usage_eur) }} used this month{% endif %}</span>
         {% endif %}
         {% set ips = ip_list(server) %}
         {% if ips|trim %}
@@ -54,14 +58,14 @@
 </div>
 
 {# Section quick-jump nav #}
-{% set has_sections = optimization or utilization or trends or server.metrics or server.health_checks or server.containers or server.resources %}
+{% set has_sections = optimization or utilization or trends or server.metrics or server.health_checks or uptime_data or server.containers or server.resources %}
 {% if has_sections %}
 <div class="section-nav">
     {% if optimization %}<a href="#optimization">Optimization</a>{% endif %}
     {% if utilization %}<a href="#utilization">Utilization</a>{% endif %}
     {% if trends %}<a href="#trends">Trends</a>{% endif %}
     {% if server.metrics %}<a href="#metrics">Metrics</a>{% endif %}
-    {% if server.health_checks %}<a href="#health-checks">Health Checks</a>{% endif %}
+    {% if server.health_checks or uptime_data %}<a href="#health-checks">Health Checks</a>{% endif %}
     {% if server.containers %}<a href="#containers">Containers</a>{% endif %}
     {% if server.resources %}<a href="#resources">Resources</a>{% endif %}
 </div>
@@ -94,7 +98,8 @@
     <div class="card">
         <div class="tbl-wrap">
         <table class="tbl">
-            <thead><tr><th>Metric</th><th>7-day Avg</th><th>30-day Avg</th><th>7-day Peak</th></tr></thead>
+            {% set avail_days = utilization.data_available_days | default(none) %}
+            <thead><tr><th>Metric</th><th>7-day Avg</th><th>30-day Avg{% if avail_days is not none and avail_days < 28 %} <span class="text-muted" style="text-transform:none;letter-spacing:normal;font-weight:400;font-size:0.6875rem;">({{ avail_days }}d available)</span>{% endif %}</th><th>7-day Peak</th></tr></thead>
             <tbody>
             {% if utilization.cpu_avg_7d is not none or utilization.cpu_avg_30d is not none %}
             <tr>
@@ -256,17 +261,19 @@
 </div>
 {% endif %}
 
-{% if server.health_checks %}
+{% if server.health_checks or uptime_data %}
 <div class="section" id="health-checks">
     <div class="section-title">Health Checks</div>
+    {% if server.health_checks %}
     <div class="card">
         <div class="tbl-wrap">
         <table class="tbl">
-            <thead><tr><th>Source</th><th>Name</th><th>Status</th><th>Response</th></tr></thead>
+            <thead><tr><th>Source</th><th>Type</th><th>Name</th><th>Status</th><th>Response</th></tr></thead>
             <tbody>
             {% for hc in server.health_checks %}
             <tr>
                 <td>{{ hc.source }}</td>
+                <td>{{ hc.check_type or '&mdash;' }}</td>
                 <td>{% if hc.url %}<a href="{{ hc.url|e }}">{{ hc.name|e }}</a>{% else %}{{ hc.name|e }}{% endif %}</td>
                 <td>{{ status_dot(hc.status) }}</td>
                 <td>{% if hc.response_time_ms is not none %}{{ hc.response_time_ms }}ms{% else %}&mdash;{% endif %}</td>
@@ -276,6 +283,50 @@
         </table>
         </div>
     </div>
+    {% endif %}
+
+    {% if uptime_data %}
+    <div class="card mt-sm">
+        <div style="font-weight:600;margin-bottom:0.5rem;">Uptime</div>
+        <div class="tbl-wrap">
+        <table class="tbl">
+            <thead><tr><th>Check</th><th>24h</th><th>7d</th><th>30d</th></tr></thead>
+            <tbody>
+            {% for u in uptime_data %}
+            <tr>
+                <td>{{ u.check_name }}</td>
+                <td>{% if u.uptime_24h is not none %}<span class="{% if u.uptime_24h >= 99.9 %}text-green{% elif u.uptime_24h >= 99 %}text-yellow{% else %}text-red{% endif %}">{{ "%.2f"|format(u.uptime_24h) }}%</span> <span class="text-muted text-xs">({{ u.total_checks_24h }})</span>{% else %}&mdash;{% endif %}</td>
+                <td>{% if u.uptime_7d is not none %}<span class="{% if u.uptime_7d >= 99.9 %}text-green{% elif u.uptime_7d >= 99 %}text-yellow{% else %}text-red{% endif %}">{{ "%.2f"|format(u.uptime_7d) }}%</span> <span class="text-muted text-xs">({{ u.total_checks_7d }})</span>{% else %}&mdash;{% endif %}</td>
+                <td>{% if u.uptime_30d is not none %}<span class="{% if u.uptime_30d >= 99.9 %}text-green{% elif u.uptime_30d >= 99 %}text-yellow{% else %}text-red{% endif %}">{{ "%.2f"|format(u.uptime_30d) }}%</span> <span class="text-muted text-xs">({{ u.total_checks_30d }})</span>{% else %}&mdash;{% endif %}</td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        </div>
+    </div>
+    {% endif %}
+
+    {% if recent_incidents %}
+    <div class="card mt-sm">
+        <div style="font-weight:600;margin-bottom:0.5rem;">Recent Incidents</div>
+        <div class="tbl-wrap">
+        <table class="tbl">
+            <thead><tr><th>Check</th><th>Type</th><th>Started</th><th>Duration</th><th>Status</th></tr></thead>
+            <tbody>
+            {% for inc in recent_incidents %}
+            <tr>
+                <td>{{ inc.check_name }}</td>
+                <td>{{ inc.check_type }}</td>
+                <td>{{ inc.started_at.strftime('%Y-%m-%d %H:%M') if inc.started_at else '&mdash;' }}</td>
+                <td>{% if inc.duration_seconds is not none %}{{ inc.duration_seconds // 60 }}m {{ inc.duration_seconds % 60 }}s{% elif inc.ended_at is none %}<span style="color:var(--red);font-weight:500;">Ongoing</span>{% else %}&mdash;{% endif %}</td>
+                <td>{% if inc.ended_at is none %}{{ status_dot('down') }}{% else %}{{ status_dot('up') }} Resolved{% endif %}</td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        </div>
+    </div>
+    {% endif %}
 </div>
 {% endif %}
 
@@ -314,10 +365,10 @@
             <tbody>
             {% for r in server.resources %}
             <tr>
-                <td>{{ r.type }}</td>
+                <td>{{ resource_type_label(r.type) }}</td>
                 <td>{{ r.name }}</td>
                 <td>{{ badge(r.provider) }}</td>
-                <td>{{ resource_details(r.details) }}</td>
+                <td>{{ resource_details(r.details, r.type) }}</td>
             </tr>
             {% endfor %}
             </tbody>

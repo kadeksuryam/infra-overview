@@ -3,16 +3,37 @@ from __future__ import annotations
 import logging
 import os
 import secrets
+from datetime import datetime
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from app.db import Database
-from app.helpers import compute_summary, find_customer, find_server, get_client_ip
-from app.reconciler import group_by_environment, group_by_provider, reconcile
+from app.helpers import compute_summary, country_flag, find_customer, find_server, get_client_ip
+from app.reconciler import group_by_provider, reconcile
 
 logger = logging.getLogger(__name__)
+
+_TEMPLATES_DIR = str(Path(__file__).resolve().parent / "templates")
+_STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+
+
+def _file_hash(filename: str) -> str:
+    """Return short hash of a static file for cache busting."""
+    import hashlib
+    try:
+        data = (_STATIC_DIR / filename).read_bytes()
+        return hashlib.md5(data).hexdigest()[:8]
+    except FileNotFoundError:
+        return "0"
+
+
+_ASSET_VERSIONS = {
+    "css": _file_hash("style.css"),
+    "js": _file_hash("main.js"),
+}
 
 
 def _is_auth_enabled() -> bool:
@@ -28,7 +49,11 @@ def _get_csrf_token(request: Request) -> str:
 
 
 router = APIRouter()
-templates = Jinja2Templates(directory="app/web/templates")
+templates = Jinja2Templates(directory=_TEMPLATES_DIR)
+
+
+templates.env.filters["country_flag"] = country_flag
+templates.env.globals["asset_v"] = _ASSET_VERSIONS
 
 
 def get_db(request: Request) -> Database:
@@ -58,7 +83,7 @@ async def _load_customers(db: Database, request: Request) -> list:
                 for ac in admin_customers:
                     if ac.slug not in cached_slugs:
                         customers.append(ac)
-    except Exception:
+    except Exception:  # graceful degradation: DB, crypto, or reconcile errors should not block page load
         logger.debug("Failed to build fallback from admin DB", exc_info=True)
     return customers
 
@@ -81,13 +106,15 @@ async def login_submit(request: Request):
         logger.warning("auth.login_failed ip=%s", client_ip)
         return templates.TemplateResponse(request, "login.html", {
             "error": "Invalid password",
-        })
+            "csrf_token": _get_csrf_token(request),
+        }, status_code=401)
 
     crypto = getattr(request.app.state, "crypto", None)
     if not crypto:
         return templates.TemplateResponse(request, "login.html", {
             "error": "Server configuration error",
-        })
+            "csrf_token": "",
+        }, status_code=500)
 
     logger.info("auth.login_success ip=%s", client_ip)
     token = crypto.create_session_token()
@@ -122,7 +149,7 @@ async def logout(request: Request):
 @router.get("/", response_class=HTMLResponse)
 async def dashboard(
     request: Request,
-    group: str = Query("customer", pattern="^(customer|provider|environment)$"),
+    group: str = Query("customer", pattern="^(customer|provider)$"),
     db: Database = Depends(get_db),
 ):
     customers = await _load_customers(db, request)
@@ -148,7 +175,7 @@ async def dashboard(
             s.savings_monthly for s in suggestions
             if s.savings_monthly and s.savings_monthly > 0
         )
-    except Exception:
+    except Exception:  # non-critical: optimization summary is supplementary
         logger.warning("Failed to load optimization summary for dashboard", exc_info=True)
 
     # Capacity warning hostnames for trend indicators
@@ -165,7 +192,7 @@ async def dashboard(
                 )
                 if count > 0:
                     capacity_by_customer[c.slug] = count
-    except Exception:
+    except Exception:  # non-critical: capacity warnings are supplementary
         logger.warning("Failed to load capacity warnings for dashboard", exc_info=True)
 
     context = {
@@ -184,8 +211,6 @@ async def dashboard(
 
     if group == "provider":
         context["providers"] = group_by_provider(customers)
-    elif group == "environment":
-        context["environments"] = group_by_environment(customers)
 
     # Support HTMX partial rendering
     if request.headers.get("HX-Request"):
@@ -258,7 +283,7 @@ async def server_detail(
                 if ccfg and ccfg.grafana.url:
                     grafana_url = ccfg.grafana.url
                     grafana_dashboard_uid = ccfg.grafana.dashboard_uid
-        except Exception:
+        except Exception:  # graceful degradation: Grafana link is optional
             logger.debug("Failed to load Grafana config for %s", customer.slug, exc_info=True)
 
     # Load cached optimization, utilization, and trends
@@ -277,13 +302,21 @@ async def server_detail(
             raw_ts = await db.get_trends_updated_at(hostname=hostname)
             if raw_ts:
                 try:
-                    from datetime import datetime
                     dt = datetime.fromisoformat(raw_ts)
                     trends_updated_at = dt.strftime("%b %d, %H:%M UTC")
                 except ValueError:
                     trends_updated_at = raw_ts
-    except Exception:
+    except Exception:  # non-critical: optimization/utilization/trends are supplementary
         logger.debug("Failed to load cached data for %s", hostname, exc_info=True)
+
+    # Load uptime cache and recent incidents
+    uptime_data = []
+    recent_incidents = []
+    try:
+        uptime_data = await db.load_uptime_cache(hostname)
+        recent_incidents = await db.get_recent_incidents(hostname, limit=5)
+    except Exception:
+        logger.debug("Failed to load health data for %s", hostname, exc_info=True)
 
     context = {
         "server": server,
@@ -296,6 +329,8 @@ async def server_detail(
         "utilization": utilization,
         "trends": trends,
         "trends_updated_at": trends_updated_at,
+        "uptime_data": uptime_data,
+        "recent_incidents": recent_incidents,
         "auth_enabled": _is_auth_enabled(),
         "csrf_token": _get_csrf_token(request),
     }

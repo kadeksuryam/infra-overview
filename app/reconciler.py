@@ -93,9 +93,15 @@ def _build_servers(
             ip_wireguard=wg_ip,
             server_type=ds.server_type,
             location=ds.location,
+            location_city=ds.location_city,
+            location_country=ds.location_country,
+            network_zone=ds.network_zone,
             cpu_cores=ds.cpu_cores,
             ram_gb=ds.ram_gb,
             disk_gb=ds.disk_gb,
+            included_traffic_gb=ds.included_traffic_gb,
+            outgoing_traffic_gb=ds.outgoing_traffic_gb,
+            current_usage_eur=ds.current_usage_eur,
             roles=roles,
             containers=containers,
             health_checks=health_checks,
@@ -275,11 +281,3 @@ def group_by_provider(customers: list[Customer]) -> dict[str, list[Server]]:
     return result
 
 
-def group_by_environment(customers: list[Customer]) -> dict[str, list[Server]]:
-    result: dict[str, list[Server]] = {}
-    for c in customers:
-        for p in c.projects:
-            for s in p.servers:
-                env = s.environment or "unknown"
-                result.setdefault(env, []).append(s)
-    return result

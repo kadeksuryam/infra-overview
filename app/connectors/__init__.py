@@ -4,9 +4,7 @@ import logging
 
 from app.config import ConnectorsConfig
 from app.connectors.base import Connector
-from app.connectors.healthcheck import HealthcheckConnector
 from app.connectors.uptime_kuma import UptimeKumaConnector
-from app.metrics.collector import MetricsCollector
 
 logger = logging.getLogger(__name__)
 
@@ -15,7 +13,9 @@ def create_connectors(config: ConnectorsConfig) -> list[Connector]:
     connectors: list[Connector] = []
 
     # Metrics collector (handles both Prometheus and direct scrape)
-    if config.prometheus.enabled or config.node_metrics.enabled:
+    # Lazy import to avoid circular dependency: collector -> base -> __init__ -> collector
+    if config.prometheus.enabled:
+        from app.metrics.collector import MetricsCollector
         connectors.append(MetricsCollector(config))
 
     # Uptime Kuma
@@ -25,12 +25,10 @@ def create_connectors(config: ConnectorsConfig) -> list[Connector]:
         else:
             logger.warning("Uptime Kuma connector is enabled but no URL configured — skipping")
 
-    # Healthchecks
-    if config.healthchecks.enabled:
-        if config.healthchecks.endpoints:
-            connectors.append(HealthcheckConnector(config.healthchecks))
-        else:
-            logger.warning("Healthcheck connector is enabled but no endpoints configured — skipping")
+    # Probe collector (blackbox_exporter via Prometheus)
+    if config.prometheus.enabled:
+        from app.connectors.probe import ProbeCollector
+        connectors.append(ProbeCollector(config.prometheus))
 
     return connectors
 
@@ -38,7 +36,6 @@ def create_connectors(config: ConnectorsConfig) -> list[Connector]:
 __all__ = [
     "Connector",
     "UptimeKumaConnector",
-    "HealthcheckConnector",
-    "MetricsCollector",
     "create_connectors",
+    "ProbeCollector",
 ]
