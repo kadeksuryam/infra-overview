@@ -16,7 +16,6 @@
                 <th>Disk (GB)</th>
                 <th>CPU Type</th>
                 <th>Cost/mo</th>
-                <th>Location</th>
             </tr>
         </thead>
         <tbody>
@@ -29,7 +28,6 @@
             <td>{{ st.disk_gb or '—' }}</td>
             <td>{{ st.cpu_type }}</td>
             <td>{% if st.cost_monthly is not none %}{{ currency_symbol(st.cost_currency) }}{{ "%.2f"|format(st.cost_monthly) }}{% else %}&mdash;{% endif %}</td>
-            <td>{{ st.location or '—' }}</td>
         </tr>
         {% endfor %}
         </tbody>

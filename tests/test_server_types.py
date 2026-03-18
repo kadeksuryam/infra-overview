@@ -6,7 +6,6 @@ from cryptography.fernet import Fernet
 
 from app.config import ProviderConfig
 from app.crypto import Crypto
-from app.db import Database
 from app.models import ServerTypeInfo
 from app.providers.hetzner_cloud import HetznerCloudProvider, HETZNER_CLOUD_API
 from app.providers.hetzner_robot import HetznerRobotProvider
@@ -85,14 +84,6 @@ async def test_list_server_types(monkeypatch):
 
 
 # --- DB: server type catalog ---
-
-@pytest.fixture
-async def db(tmp_path):
-    database = Database(tmp_path / "types_test.db")
-    await database.connect()
-    yield database
-    await database.close()
-
 
 @pytest.mark.asyncio
 async def test_store_and_load_server_types(db):

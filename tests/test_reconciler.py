@@ -16,7 +16,7 @@ from app.models import (
     HealthStatus,
     HostConfig,
 )
-from app.reconciler import group_by_environment, group_by_provider, reconcile
+from app.reconciler import group_by_provider, reconcile
 
 
 @pytest.fixture
@@ -211,14 +211,6 @@ def test_group_by_provider(config, discovered_servers, discovered_resources, hos
     assert len(by_provider["hetzner_cloud"]) == 2
     assert len(by_provider["proxmox"]) == 1
 
-
-def test_group_by_environment(config, discovered_servers, discovered_resources, host_configs, wg_peers):
-    customers = reconcile(config, discovered_servers, discovered_resources, host_configs, wg_peers, [])
-    by_env = group_by_environment(customers)
-    assert "prod" in by_env
-    assert "demo" in by_env
-    assert len(by_env["prod"]) == 2  # app-prod + static-1
-    assert len(by_env["demo"]) == 1
 
 
 def test_unconfigured_server_still_included(config, host_configs, wg_peers):

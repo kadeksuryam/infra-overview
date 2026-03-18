@@ -5,7 +5,7 @@ from app.db._schema import _utc_now
 
 class StaticHostMixin:
     async def list_admin_static_hosts(self) -> list[dict]:
-        if not self._pool and not self._db:
+        if not self._pool:
             return []
         return await self._fetch(
             "SELECT id, hostname, customer_slug, project, environment, provider, ip, cost_monthly, created_at, updated_at "
@@ -13,7 +13,7 @@ class StaticHostMixin:
         )
 
     async def get_admin_static_host(self, host_id: int) -> dict | None:
-        if not self._pool and not self._db:
+        if not self._pool:
             return None
         return await self._fetchrow(
             "SELECT * FROM admin_static_hosts WHERE id = $1", host_id,
@@ -23,7 +23,7 @@ class StaticHostMixin:
                                         environment: str, provider: str, ip: str | None,
                                         customer_slug: str | None = None,
                                         cost_monthly: float | None = None) -> int:
-        if not self._pool and not self._db:
+        if not self._pool:
             return 0
         now = _utc_now()
         return await self._execute_returning_id(
@@ -36,7 +36,7 @@ class StaticHostMixin:
                                         environment: str, provider: str, ip: str | None,
                                         customer_slug: str | None = None,
                                         cost_monthly: float | None = None) -> None:
-        if not self._pool and not self._db:
+        if not self._pool:
             return
         now = _utc_now()
         await self._execute(
@@ -46,6 +46,6 @@ class StaticHostMixin:
         )
 
     async def delete_admin_static_host(self, host_id: int) -> None:
-        if not self._pool and not self._db:
+        if not self._pool:
             return
         await self._execute("DELETE FROM admin_static_hosts WHERE id = $1", host_id)

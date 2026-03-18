@@ -1,3 +1,4 @@
+{% from "_macros.html" import badge %}
 <div class="flex-between mb-sm">
     <div class="section-title" style="border:none; margin:0; padding:0;">Cloud Providers</div>
     <button class="btn" hx-get="/admin/providers/new" hx-target="#provider-form-area" hx-swap="innerHTML">+ Add Provider</button>
@@ -14,15 +15,7 @@
         <tbody>
         {% for p in providers %}
         <tr>
-            <td>
-                {% if p.type == 'hetzner_cloud' %}
-                <span class="badge badge-hetzner-cloud">Hetzner Cloud</span>
-                {% elif p.type == 'hetzner_robot' %}
-                <span class="badge badge-hetzner-robot">Hetzner Robot</span>
-                {% else %}
-                <span class="badge badge-default">{{ p.type }}</span>
-                {% endif %}
-            </td>
+            <td>{{ badge(p.type) }}</td>
             <td>{{ p.name }}</td>
             <td class="text-muted">
                 {% if p.customer_slug %}

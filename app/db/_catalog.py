@@ -7,7 +7,7 @@ from app.models import ServerTypeInfo
 class CatalogMixin:
     async def store_server_types(self, server_types: list[ServerTypeInfo]) -> None:
         """Store server type catalog entries (upsert)."""
-        if not self._pool and not self._db:
+        if not self._pool:
             return
         now = _utc_now()
         queries = []
@@ -29,7 +29,7 @@ class CatalogMixin:
 
     async def load_server_types(self, provider: str | None = None) -> list[ServerTypeInfo]:
         """Load server type catalog, optionally filtered by provider."""
-        if not self._pool and not self._db:
+        if not self._pool:
             return []
         if provider:
             rows = await self._fetch(

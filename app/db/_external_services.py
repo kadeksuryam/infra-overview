@@ -5,7 +5,7 @@ from app.db._schema import _utc_now
 
 class ExternalServiceMixin:
     async def list_admin_external_services(self) -> list[dict]:
-        if not self._pool and not self._db:
+        if not self._pool:
             return []
         return await self._fetch(
             "SELECT id, customer_slug, project, platform, name, description, url, cost_monthly_eur, "
@@ -13,7 +13,7 @@ class ExternalServiceMixin:
         )
 
     async def get_admin_external_service(self, service_id: int) -> dict | None:
-        if not self._pool and not self._db:
+        if not self._pool:
             return None
         return await self._fetchrow(
             "SELECT * FROM admin_external_services WHERE id = $1", service_id,
@@ -23,7 +23,7 @@ class ExternalServiceMixin:
                                              description: str | None, url: str | None,
                                              cost: float | None,
                                              customer_slug: str | None = None) -> int:
-        if not self._pool and not self._db:
+        if not self._pool:
             return 0
         now = _utc_now()
         return await self._execute_returning_id(
@@ -37,7 +37,7 @@ class ExternalServiceMixin:
                                              name: str, description: str | None,
                                              url: str | None, cost: float | None,
                                              customer_slug: str | None = None) -> None:
-        if not self._pool and not self._db:
+        if not self._pool:
             return
         now = _utc_now()
         await self._execute(
@@ -47,6 +47,6 @@ class ExternalServiceMixin:
         )
 
     async def delete_admin_external_service(self, service_id: int) -> None:
-        if not self._pool and not self._db:
+        if not self._pool:
             return
         await self._execute("DELETE FROM admin_external_services WHERE id = $1", service_id)

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 from pathlib import Path
 
@@ -10,11 +11,17 @@ from app.models import HostConfig
 logger = logging.getLogger(__name__)
 
 
+def _read_yaml(path: Path):
+    """Synchronous helper: read a file and parse YAML."""
+    with open(path) as f:
+        return yaml.safe_load(f)
+
+
 class HostcfgCollector:
     def __init__(self, base_path: str | Path) -> None:
         self.base_path = Path(base_path)
 
-    def collect_hosts(self) -> list[HostConfig]:
+    async def collect_hosts(self) -> list[HostConfig]:
         hosts: list[HostConfig] = []
         hostcfg_dir = self.base_path
         if not hostcfg_dir.is_dir():
@@ -35,8 +42,7 @@ class HostcfgCollector:
                     roles: list[str] = []
                     if roles_file.exists():
                         try:
-                            with open(roles_file) as f:
-                                data = yaml.safe_load(f)
+                            data = await asyncio.to_thread(_read_yaml, roles_file)
                             if isinstance(data, list):
                                 roles = [str(r) for r in data]
                             elif isinstance(data, dict) and "roles" in data:
@@ -51,7 +57,7 @@ class HostcfgCollector:
                     ))
         return hosts
 
-    def collect_peers(self, peers_path: str | Path) -> dict[str, str]:
+    async def collect_peers(self, peers_path: str | Path) -> dict[str, str]:
         """Parse peers.yml to get hostname → WireGuard IP mapping."""
         peers_file = Path(peers_path)
         if not peers_file.exists():
@@ -60,8 +66,7 @@ class HostcfgCollector:
 
         mapping: dict[str, str] = {}
         try:
-            with open(peers_file) as f:
-                data = yaml.safe_load(f)
+            data = await asyncio.to_thread(_read_yaml, peers_file)
             if not isinstance(data, (list, dict)):
                 return mapping
             peers = data if isinstance(data, list) else data.get("peers", [])

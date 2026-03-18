@@ -36,9 +36,10 @@ def mock_peers(tmp_path):
     return peers_file
 
 
-def test_collect_hosts(mock_hostcfg):
+@pytest.mark.asyncio
+async def test_collect_hosts(mock_hostcfg):
     collector = HostcfgCollector(mock_hostcfg)
-    hosts = collector.collect_hosts()
+    hosts = await collector.collect_hosts()
     assert len(hosts) == 3
 
     # Sort by hostname for deterministic checks
@@ -60,50 +61,56 @@ def test_collect_hosts(mock_hostcfg):
     assert hosts[2].roles == ["docker", "ssh", "passwd", "systemd"]
 
 
-def test_collect_hosts_missing_directory(tmp_path):
+@pytest.mark.asyncio
+async def test_collect_hosts_missing_directory(tmp_path):
     collector = HostcfgCollector(tmp_path / "nonexistent")
-    hosts = collector.collect_hosts()
+    hosts = await collector.collect_hosts()
     assert hosts == []
 
 
-def test_collect_hosts_malformed_yaml(tmp_path):
+@pytest.mark.asyncio
+async def test_collect_hosts_malformed_yaml(tmp_path):
     host_dir = tmp_path / "proj" / "env" / "host1"
     host_dir.mkdir(parents=True)
     (host_dir / "host_roles.yml").write_text("{{invalid yaml")
 
     collector = HostcfgCollector(tmp_path)
-    hosts = collector.collect_hosts()
+    hosts = await collector.collect_hosts()
     assert len(hosts) == 1
     assert hosts[0].roles == []  # graceful fallback
 
 
-def test_collect_hosts_empty_roles_file(tmp_path):
+@pytest.mark.asyncio
+async def test_collect_hosts_empty_roles_file(tmp_path):
     host_dir = tmp_path / "proj" / "env" / "host1"
     host_dir.mkdir(parents=True)
     (host_dir / "host_roles.yml").write_text("")
 
     collector = HostcfgCollector(tmp_path)
-    hosts = collector.collect_hosts()
+    hosts = await collector.collect_hosts()
     assert len(hosts) == 1
     assert hosts[0].roles == []
 
 
-def test_collect_peers(mock_peers):
+@pytest.mark.asyncio
+async def test_collect_peers(mock_peers):
     collector = HostcfgCollector("/unused")
-    peers = collector.collect_peers(mock_peers)
+    peers = await collector.collect_peers(mock_peers)
     assert len(peers) == 3
     assert peers["pvapp-v2-prod"] == "10.10.100.1"
     assert peers["pvapp-v2-demo"] == "10.10.100.2"
     assert peers["pvapp-prod"] == "10.10.100.3"
 
 
-def test_collect_peers_missing_file(tmp_path):
+@pytest.mark.asyncio
+async def test_collect_peers_missing_file(tmp_path):
     collector = HostcfgCollector("/unused")
-    peers = collector.collect_peers(tmp_path / "nonexistent.yml")
+    peers = await collector.collect_peers(tmp_path / "nonexistent.yml")
     assert peers == {}
 
 
-def test_collect_peers_dict_format(tmp_path):
+@pytest.mark.asyncio
+async def test_collect_peers_dict_format(tmp_path):
     peers_file = tmp_path / "peers.yml"
     peers_data = {
         "peers": [
@@ -114,11 +121,12 @@ def test_collect_peers_dict_format(tmp_path):
     peers_file.write_text(yaml.dump(peers_data))
 
     collector = HostcfgCollector("/unused")
-    peers = collector.collect_peers(peers_file)
+    peers = await collector.collect_peers(peers_file)
     assert peers == {"host-a": "10.0.0.1", "host-b": "10.0.0.2"}
 
 
-def test_collect_peers_with_allowed_ips(tmp_path):
+@pytest.mark.asyncio
+async def test_collect_peers_with_allowed_ips(tmp_path):
     peers_file = tmp_path / "peers.yml"
     peers_data = [
         {"name": "host-c", "allowed_ips": "10.0.0.3/32"},
@@ -126,11 +134,12 @@ def test_collect_peers_with_allowed_ips(tmp_path):
     peers_file.write_text(yaml.dump(peers_data))
 
     collector = HostcfgCollector("/unused")
-    peers = collector.collect_peers(peers_file)
+    peers = await collector.collect_peers(peers_file)
     assert peers["host-c"] == "10.0.0.3"
 
 
-def test_skips_dotfiles(tmp_path):
+@pytest.mark.asyncio
+async def test_skips_dotfiles(tmp_path):
     """Directories starting with . should be skipped."""
     (tmp_path / ".git").mkdir()
     (tmp_path / ".DS_Store").touch()
@@ -138,6 +147,6 @@ def test_skips_dotfiles(tmp_path):
     host_dir.mkdir(parents=True)
 
     collector = HostcfgCollector(tmp_path)
-    hosts = collector.collect_hosts()
+    hosts = await collector.collect_hosts()
     assert len(hosts) == 1
     assert hosts[0].hostname == "host1"

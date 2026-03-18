@@ -5,7 +5,7 @@ import os
 import secrets
 from pathlib import Path
 
-from cryptography.fernet import Fernet, InvalidToken
+from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 
 logger = logging.getLogger(__name__)
 
@@ -18,9 +18,10 @@ class Crypto:
     2. ENCRYPTION_KEY environment variable (recommended for production)
     3. File at `key_path` (auto-generated if missing, with warning)
 
-    Key rotation: Fernet does not support transparent key rotation.
-    To rotate, decrypt all stored data with the old key, generate a new key,
-    and re-encrypt. Plan for downtime or implement a multi-key decryption wrapper.
+    Key rotation: Set ENCRYPTION_KEY to a comma-separated list of Fernet keys.
+    The first key is used for encryption; all keys are tried for decryption.
+    To rotate: generate a new key, prepend it to the list, re-encrypt stored data,
+    then remove the old key.
     """
 
     # Default TTLs as named constants
@@ -40,10 +41,15 @@ class Crypto:
         env_key = os.environ.get("ENCRYPTION_KEY")
         if env_key:
             try:
-                self._fernet = Fernet(env_key.encode() if isinstance(env_key, str) else env_key)
+                parts = [p.strip() for p in env_key.split(",") if p.strip()]
+                if len(parts) > 1:
+                    fernets = [Fernet(p.encode()) for p in parts]
+                    self._fernet = MultiFernet(fernets)
+                else:
+                    self._fernet = Fernet(parts[0].encode())
             except Exception as exc:
                 raise ValueError(
-                    "ENCRYPTION_KEY environment variable is not a valid Fernet key. "
+                    "ENCRYPTION_KEY environment variable is not a valid Fernet key (or comma-separated list). "
                     "Generate one with: python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'"
                 ) from exc
             return

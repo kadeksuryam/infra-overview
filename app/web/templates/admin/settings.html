@@ -4,15 +4,8 @@
 <div class="breadcrumb">
     <a href="/">Dashboard</a><span class="sep">/</span>Settings
 </div>
-<div class="flex-between mb-md">
+<div class="mb-md">
     <h2>Settings</h2>
-    <div class="flex-center gap-sm">
-        <div id="sync-result"></div>
-        <button class="btn" hx-post="/admin/sync" hx-target="#sync-result" hx-swap="innerHTML">
-            Sync Now
-            <span class="htmx-indicator spinner"></span>
-        </button>
-    </div>
 </div>
 <div id="admin-content">
 {% include "admin/_tab_content.html" %}

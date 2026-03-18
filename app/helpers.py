@@ -8,6 +8,13 @@ if TYPE_CHECKING:
     from app.models import Customer, Project, Server
 
 
+def country_flag(code: str) -> str:
+    """Convert 2-letter country code to Unicode flag emoji (e.g. 'DE' -> 🇩🇪)."""
+    if not code or len(code) != 2:
+        return ""
+    return "".join(chr(0x1F1E6 + ord(c) - ord("A")) for c in code.upper())
+
+
 def get_client_ip(request: Request) -> str:
     """Extract client IP, using the rightmost X-Forwarded-For entry (closest trusted proxy)."""
     forwarded = request.headers.get("x-forwarded-for")
@@ -61,15 +68,19 @@ def flatten_servers_with_context(customers: list[Customer]) -> list[dict]:
 
 def compute_summary(customers: list[Customer]) -> dict:
     """Compute dashboard summary stats from customer list."""
-    stats = {
+    stats: dict = {
         "total_servers": 0, "running": 0, "down": 0, "unknown": 0,
-        "total_cost": 0.0, "projects": 0,
+        "total_cost": 0.0, "servers_with_cost": 0,
+        "current_usage": 0.0, "servers_with_usage": 0,
+        "projects": 0,
     }
     for c in customers:
-        if c.total_cost_monthly_eur:
-            stats["total_cost"] += c.total_cost_monthly_eur
         for p in c.projects:
             stats["projects"] += 1
+            # Use the project total (servers + resources + external services)
+            # as the single source of truth for cost
+            if p.total_cost_monthly_eur:
+                stats["total_cost"] += p.total_cost_monthly_eur
             for s in p.servers:
                 stats["total_servers"] += 1
                 if s.status == "running":
@@ -78,4 +89,7 @@ def compute_summary(customers: list[Customer]) -> dict:
                     stats["down"] += 1
                 else:
                     stats["unknown"] += 1
+                if s.current_usage_eur is not None:
+                    stats["current_usage"] += s.current_usage_eur
+                    stats["servers_with_usage"] += 1
     return stats

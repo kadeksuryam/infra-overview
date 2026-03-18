@@ -6,19 +6,12 @@ from cryptography.fernet import Fernet
 from app.config import (
     AppConfig, ConnectorsConfig, CustomerConfig, ExternalServiceConfig,
     GrafanaConfig, HealthcheckConfig, HealthcheckEndpoint, InfraRepoConfig,
-    NodeMetricsConfig, PrometheusConfig, ProviderConfig, StaticHostConfig,
+    PrometheusConfig, ProviderConfig, StaticHostConfig,
 )
 from app.crypto import Crypto
 from app.db import Database
 from app.models import Customer, ExternalService, OptimizationSuggestion, Project, Server, ServerTypeInfo, TrendResult, UtilizationSummary
 
-
-@pytest.fixture
-async def db(tmp_path):
-    database = Database(tmp_path / "test.db")
-    await database.connect()
-    yield database
-    await database.close()
 
 
 def make_customers():
@@ -135,13 +128,11 @@ def make_full_config():
         infra_repo=InfraRepoConfig(url="git@example.com:test/infra.git"),
         connectors=ConnectorsConfig(
             prometheus=PrometheusConfig(enabled=True, url="http://prom:9090"),
-            node_metrics=NodeMetricsConfig(enabled=True),
             healthchecks=HealthcheckConfig(enabled=True, endpoints=[
                 HealthcheckEndpoint(hostname="srv", url="http://10.0.0.1/health"),
             ]),
         ),
         poll_interval_seconds=60,
-        database_path="/tmp/test.db",
     )
 
 
@@ -195,18 +186,17 @@ async def test_seed_creates_providers_disabled_without_env(db, crypto):
     assert len(providers) == 1
     assert providers[0]["name"] == "acme-app"
     # Without env var set, provider should be disabled
-    assert providers[0]["enabled"] == 0
+    assert not providers[0]["enabled"]
 
 
 @pytest.mark.asyncio
 async def test_seed_applies_connectors_to_customers(db, crypto):
-    """Seeding should apply connector config from config.yaml to each customer."""
+    """Seeding should apply connector config to each customer."""
     config = make_full_config()
     await db.seed_from_config(config, crypto)
     customers = await db.list_admin_customers()
     acme = next(c for c in customers if c["slug"] == "acme")
     assert acme["prometheus_url"] == "http://prom:9090"
-    assert acme["node_exporter_port"] == 9100
 
 
 # --- build_app_config_from_db ---
@@ -221,7 +211,6 @@ async def test_build_app_config_from_db(db, crypto):
         infra_repo=config.infra_repo,
         connectors=ConnectorsConfig(),
         poll_interval_seconds=60,
-        database_path="/tmp/test.db",
     )
 
     built = await db.build_app_config_from_db(crypto, bootstrap)
@@ -611,9 +600,9 @@ async def test_update_customer_connector_fields(db):
 
 
 @pytest.mark.asyncio
-async def test_operations_on_closed_db(tmp_path):
+async def test_operations_on_closed_db(pg_dsn):
     """Operations on a closed/None db should return safe defaults."""
-    database = Database(tmp_path / "closed.db")
+    database = Database("postgresql://dummy:dummy@localhost/nonexistent")
     # Don't connect - _db is None
     assert await database.load_customers() == []
     assert await database.get_last_updated() is None

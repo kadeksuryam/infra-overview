@@ -1,15 +1,15 @@
 import os
 
 import pytest
-from fastapi.testclient import TestClient
+from httpx import ASGITransport, AsyncClient
 
 from app.db import Database
 from app.models import Customer, ExternalService, OptimizationSuggestion, Project, Resource, Server, ServerTypeInfo
 
 
 @pytest.fixture
-async def populated_db(tmp_path):
-    db = Database(tmp_path / "test.db")
+async def populated_db(pg_dsn):
+    db = Database(pg_dsn)
     await db.connect()
     customers = [
         Customer(
@@ -75,11 +75,18 @@ async def populated_db(tmp_path):
     ]
     await db.store_customers(customers)
     yield db
+    async with db._pool.acquire() as conn:
+        await conn.execute(
+            "TRUNCATE customers, collection_runs, admin_providers, admin_customers, "
+            "admin_static_hosts, admin_external_services, cached_utilization, "
+            "cached_optimizations, server_type_catalog, cached_trends, "
+            "revoked_sessions, schema_version CASCADE"
+        )
     await db.close()
 
 
 @pytest.fixture
-def client(populated_db):
+async def client(populated_db):
     # Import here to avoid lifespan startup
     from fastapi import FastAPI
     from app.api.routes import router
@@ -87,12 +94,13 @@ def client(populated_db):
     app = FastAPI()
     app.state.db = populated_db
     app.include_router(router)
-    return TestClient(app)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        yield c
 
 
 @pytest.mark.asyncio
 async def test_list_customers(client):
-    resp = client.get("/api/v1/customers")
+    resp = await client.get("/api/v1/customers")
     assert resp.status_code == 200
     body = resp.json()
     assert "items" in body
@@ -111,7 +119,7 @@ async def test_list_customers(client):
 
 @pytest.mark.asyncio
 async def test_get_customer(client):
-    resp = client.get("/api/v1/customers/test-co")
+    resp = await client.get("/api/v1/customers/test-co")
     assert resp.status_code == 200
     data = resp.json()
     assert data["name"] == "Test Co"
@@ -121,13 +129,13 @@ async def test_get_customer(client):
 
 @pytest.mark.asyncio
 async def test_get_customer_not_found(client):
-    resp = client.get("/api/v1/customers/nonexistent")
+    resp = await client.get("/api/v1/customers/nonexistent")
     assert resp.status_code == 404
 
 
 @pytest.mark.asyncio
 async def test_list_servers(client):
-    resp = client.get("/api/v1/servers")
+    resp = await client.get("/api/v1/servers")
     assert resp.status_code == 200
     body = resp.json()
     assert body["total"] == 3  # 2 test-co + 1 other
@@ -136,7 +144,7 @@ async def test_list_servers(client):
 
 @pytest.mark.asyncio
 async def test_list_servers_filter_customer(client):
-    resp = client.get("/api/v1/servers?customer=test-co")
+    resp = await client.get("/api/v1/servers?customer=test-co")
     body = resp.json()
     data = body["items"]
     assert len(data) == 2
@@ -145,7 +153,7 @@ async def test_list_servers_filter_customer(client):
 
 @pytest.mark.asyncio
 async def test_list_servers_filter_provider(client):
-    resp = client.get("/api/v1/servers?provider=proxmox")
+    resp = await client.get("/api/v1/servers?provider=proxmox")
     body = resp.json()
     data = body["items"]
     assert len(data) == 1
@@ -154,21 +162,21 @@ async def test_list_servers_filter_provider(client):
 
 @pytest.mark.asyncio
 async def test_list_servers_filter_env(client):
-    resp = client.get("/api/v1/servers?env=prod")
+    resp = await client.get("/api/v1/servers?env=prod")
     body = resp.json()
     assert len(body["items"]) == 2  # app-prod + other-prod
 
 
 @pytest.mark.asyncio
 async def test_list_servers_filter_status(client):
-    resp = client.get("/api/v1/servers?status=running")
+    resp = await client.get("/api/v1/servers?status=running")
     body = resp.json()
     assert len(body["items"]) == 2
 
 
 @pytest.mark.asyncio
 async def test_get_server(client):
-    resp = client.get("/api/v1/servers/app-prod")
+    resp = await client.get("/api/v1/servers/app-prod")
     assert resp.status_code == 200
     data = resp.json()
     assert data["hostname"] == "app-prod"
@@ -179,13 +187,13 @@ async def test_get_server(client):
 
 @pytest.mark.asyncio
 async def test_get_server_not_found(client):
-    resp = client.get("/api/v1/servers/nonexistent")
+    resp = await client.get("/api/v1/servers/nonexistent")
     assert resp.status_code == 404
 
 
 @pytest.mark.asyncio
 async def test_list_resources(client):
-    resp = client.get("/api/v1/resources")
+    resp = await client.get("/api/v1/resources")
     assert resp.status_code == 200
     body = resp.json()
     assert body["total"] >= 2  # network + volume
@@ -193,7 +201,7 @@ async def test_list_resources(client):
 
 @pytest.mark.asyncio
 async def test_list_resources_filter_type(client):
-    resp = client.get("/api/v1/resources?type=volume")
+    resp = await client.get("/api/v1/resources?type=volume")
     body = resp.json()
     data = body["items"]
     assert len(data) == 1
@@ -202,7 +210,7 @@ async def test_list_resources_filter_type(client):
 
 @pytest.mark.asyncio
 async def test_list_services(client):
-    resp = client.get("/api/v1/services")
+    resp = await client.get("/api/v1/services")
     assert resp.status_code == 200
     body = resp.json()
     data = body["items"]
@@ -212,14 +220,14 @@ async def test_list_services(client):
 
 @pytest.mark.asyncio
 async def test_list_services_filter_platform(client):
-    resp = client.get("/api/v1/services?platform=sentry")
+    resp = await client.get("/api/v1/services?platform=sentry")
     body = resp.json()
     assert len(body["items"]) == 0
 
 
 @pytest.mark.asyncio
 async def test_list_providers(client):
-    resp = client.get("/api/v1/providers")
+    resp = await client.get("/api/v1/providers")
     assert resp.status_code == 200
     data = resp.json()
     providers = {p["provider"] for p in data}
@@ -229,7 +237,7 @@ async def test_list_providers(client):
 
 @pytest.mark.asyncio
 async def test_health(client):
-    resp = client.get("/api/v1/health")
+    resp = await client.get("/api/v1/health")
     assert resp.status_code == 200
     data = resp.json()
     assert data["status"] == "ok"
@@ -243,7 +251,7 @@ async def test_list_server_types(populated_db, client):
         ServerTypeInfo(name="cx32", provider="hetzner_cloud", cpu_cores=4, ram_gb=8.0, disk_gb=80, cost_monthly=8.98),
     ]
     await populated_db.store_server_types(types)
-    resp = client.get("/api/v1/server-types")
+    resp = await client.get("/api/v1/server-types")
     assert resp.status_code == 200
     data = resp.json()
     assert len(data) == 2
@@ -258,7 +266,7 @@ async def test_list_server_types_filter_provider(populated_db, client):
         ServerTypeInfo(name="cx22", provider="hetzner_cloud", cpu_cores=2, ram_gb=4.0),
     ]
     await populated_db.store_server_types(types)
-    resp = client.get("/api/v1/server-types?provider=aws")
+    resp = await client.get("/api/v1/server-types?provider=aws")
     assert resp.status_code == 200
     assert resp.json() == []
 
@@ -266,7 +274,7 @@ async def test_list_server_types_filter_provider(populated_db, client):
 @pytest.mark.asyncio
 async def test_list_optimizations_requires_auth(client, monkeypatch):
     monkeypatch.setenv("OVERVIEW_AUTH_PASSWORD", "secret")
-    resp = client.get("/api/v1/optimizations")
+    resp = await client.get("/api/v1/optimizations")
     assert resp.status_code == 401
 
 
@@ -280,7 +288,7 @@ async def test_list_optimizations_with_auth(populated_db, client, monkeypatch):
         ),
     ]
     await populated_db.store_optimizations(suggestions)
-    resp = client.get("/api/v1/optimizations", headers={"Authorization": "Bearer secret"})
+    resp = await client.get("/api/v1/optimizations", headers={"Authorization": "Bearer secret"})
     assert resp.status_code == 200
     body = resp.json()
     data = body["items"]
@@ -290,14 +298,14 @@ async def test_list_optimizations_with_auth(populated_db, client, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_refresh_no_auth(client):
-    resp = client.post("/api/v1/refresh")
+    resp = await client.post("/api/v1/refresh")
     # No scheduler in test, but should not crash
     assert resp.status_code in (401, 503)
 
 
 @pytest.mark.asyncio
 async def test_search_servers(client):
-    resp = client.get("/api/v1/search?q=app")
+    resp = await client.get("/api/v1/search?q=app")
     assert resp.status_code == 200
     data = resp.json()
     assert len(data) >= 1
@@ -308,7 +316,7 @@ async def test_search_servers(client):
 
 @pytest.mark.asyncio
 async def test_search_customers(client):
-    resp = client.get("/api/v1/search?q=test")
+    resp = await client.get("/api/v1/search?q=test")
     assert resp.status_code == 200
     data = resp.json()
     customers = [r for r in data if r["type"] == "customer"]
@@ -318,7 +326,7 @@ async def test_search_customers(client):
 
 @pytest.mark.asyncio
 async def test_search_short_query(client):
-    resp = client.get("/api/v1/search?q=a")
+    resp = await client.get("/api/v1/search?q=a")
     assert resp.status_code == 200
     assert resp.json() == []
 
@@ -326,7 +334,7 @@ async def test_search_short_query(client):
 @pytest.mark.asyncio
 async def test_refresh_with_auth(client, monkeypatch):
     monkeypatch.setenv("OVERVIEW_AUTH_PASSWORD", "secret")
-    resp = client.post("/api/v1/refresh", headers={"Authorization": "Bearer secret"})
+    resp = await client.post("/api/v1/refresh", headers={"Authorization": "Bearer secret"})
     # No scheduler, so 503
     assert resp.status_code == 503
 
@@ -335,7 +343,7 @@ async def test_refresh_with_auth(client, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_pagination_limit(client):
-    resp = client.get("/api/v1/servers?limit=1")
+    resp = await client.get("/api/v1/servers?limit=1")
     body = resp.json()
     assert len(body["items"]) == 1
     assert body["total"] == 3
@@ -345,7 +353,7 @@ async def test_pagination_limit(client):
 
 @pytest.mark.asyncio
 async def test_pagination_offset(client):
-    resp = client.get("/api/v1/servers?offset=2")
+    resp = await client.get("/api/v1/servers?offset=2")
     body = resp.json()
     assert len(body["items"]) == 1
     assert body["total"] == 3
@@ -354,7 +362,7 @@ async def test_pagination_offset(client):
 
 @pytest.mark.asyncio
 async def test_pagination_limit_and_offset(client):
-    resp = client.get("/api/v1/servers?limit=1&offset=1")
+    resp = await client.get("/api/v1/servers?limit=1&offset=1")
     body = resp.json()
     assert len(body["items"]) == 1
     assert body["total"] == 3
@@ -362,7 +370,7 @@ async def test_pagination_limit_and_offset(client):
 
 @pytest.mark.asyncio
 async def test_pagination_offset_beyond_total(client):
-    resp = client.get("/api/v1/servers?offset=999")
+    resp = await client.get("/api/v1/servers?offset=999")
     body = resp.json()
     assert len(body["items"]) == 0
     assert body["total"] == 3
@@ -370,17 +378,17 @@ async def test_pagination_offset_beyond_total(client):
 
 @pytest.mark.asyncio
 async def test_pagination_negative_offset_rejected(client):
-    resp = client.get("/api/v1/servers?offset=-5")
+    resp = await client.get("/api/v1/servers?offset=-5")
     assert resp.status_code == 422
 
 
 @pytest.mark.asyncio
 async def test_pagination_limit_over_max_rejected(client):
-    resp = client.get("/api/v1/servers?limit=999")
+    resp = await client.get("/api/v1/servers?limit=999")
     assert resp.status_code == 422
 
 
 @pytest.mark.asyncio
 async def test_pagination_limit_zero_rejected(client):
-    resp = client.get("/api/v1/servers?limit=0")
+    resp = await client.get("/api/v1/servers?limit=0")
     assert resp.status_code == 422

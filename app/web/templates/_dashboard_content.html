@@ -22,13 +22,24 @@
         <div class="stat-value{% if summary.down > 0 %} text-red{% endif %}">{{ summary.down }}</div>
         <div class="stat-label">Down</div>
     </div>
+    {% if summary.total_cost > 0 %}
     <div class="stat-card">
-        <div class="stat-value">{% if summary.total_cost %}&euro;{{ "%.0f"|format(summary.total_cost) }}{% else %}&mdash;{% endif %}</div>
+        <div class="stat-value">&euro;{{ "%.0f"|format(summary.total_cost) }}</div>
         <div class="stat-label">Monthly Cost</div>
         {% if opt_savings is defined and opt_savings > 0 %}
         <div class="stat-sub text-green">&euro;{{ "%.0f"|format(opt_savings) }} potential savings</div>
         {% endif %}
     </div>
+    {% endif %}
+    {% if summary.servers_with_usage > 0 %}
+    <div class="stat-card">
+        <div class="stat-value">&euro;{{ "%.2f"|format(summary.current_usage) }}</div>
+        <div class="stat-label">Current Usage</div>
+        {% if summary.servers_with_usage < summary.total_servers %}
+        <div class="stat-sub text-muted">{{ summary.servers_with_usage }} of {{ summary.total_servers }} servers</div>
+        {% endif %}
+    </div>
+    {% endif %}
     {% if capacity_warning_hostnames is defined and capacity_warning_hostnames|length > 0 %}
     <div class="stat-card">
         <div class="stat-value text-yellow">{{ capacity_warning_hostnames|length }}</div>
@@ -59,23 +70,26 @@
 {% endif %}
 
 <div class="flex-between mb-sm">
-    <div class="tab-group">
-        <a href="/?group=customer" class="{% if group == 'customer' %}active{% endif %}" hx-get="/?group=customer" hx-target="#content" hx-push-url="true">Customer</a>
-        <a href="/?group=provider" class="{% if group == 'provider' %}active{% endif %}" hx-get="/?group=provider" hx-target="#content" hx-push-url="true">Provider</a>
-        <a href="/?group=environment" class="{% if group == 'environment' %}active{% endif %}" hx-get="/?group=environment" hx-target="#content" hx-push-url="true">Environment</a>
+    <div class="tab-group" role="tablist" aria-label="Group servers by">
+        <a href="/?group=customer" role="tab" aria-selected="{{ 'true' if group == 'customer' else 'false' }}" class="{% if group == 'customer' %}active{% endif %}" hx-get="/?group=customer" hx-target="#content" hx-push-url="true">Customer</a>
+        <a href="/?group=provider" role="tab" aria-selected="{{ 'true' if group == 'provider' else 'false' }}" class="{% if group == 'provider' %}active{% endif %}" hx-get="/?group=provider" hx-target="#content" hx-push-url="true">Provider</a>
     </div>
+    <a href="/api/v1/servers/export" class="btn btn-ghost btn-sm" title="Export all servers as CSV" aria-label="Export servers as CSV">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M2.75 14A1.75 1.75 0 0 1 1 12.25v-2.5a.75.75 0 0 1 1.5 0v2.5c0 .138.112.25.25.25h10.5a.25.25 0 0 0 .25-.25v-2.5a.75.75 0 0 1 1.5 0v2.5A1.75 1.75 0 0 1 13.25 14ZM7.25 7.689V2a.75.75 0 0 1 1.5 0v5.689l1.97-1.969a.749.749 0 1 1 1.06 1.06l-3.25 3.25a.749.749 0 0 1-1.06 0L4.22 6.78a.749.749 0 1 1 1.06-1.06Z"></path></svg>
+        CSV
+    </a>
 </div>
 
 <div class="search-box">
-    <input type="text" class="search-input" data-search-target=".dashboard-content" placeholder="Search by hostname, customer, project, provider...">
+    <input type="text" class="search-input" data-search-target=".dashboard-content" placeholder="Search by hostname, customer, project, provider..." aria-label="Filter dashboard results">
 </div>
 
 {% if group != "customer" %}
 <div class="filter-group" data-filter-target=".dashboard-content">
-    <button class="filter-chip active" data-filter="all">All</button>
-    <button class="filter-chip" data-filter="running">Running</button>
-    <button class="filter-chip" data-filter="off">Off</button>
-    <button class="filter-chip" data-filter="unknown">Unknown</button>
+    <button type="button" class="filter-chip active" data-filter="all">All</button>
+    <button type="button" class="filter-chip" data-filter="running">Running</button>
+    <button type="button" class="filter-chip" data-filter="off">Off</button>
+    <button type="button" class="filter-chip" data-filter="unknown">Unknown</button>
 </div>
 {% endif %}
 
@@ -85,15 +99,21 @@
   {% set server_count = c.projects|map(attribute='servers')|map('length')|sum %}
   {% set running_count = [] %}
   {% set down_count = [] %}
+  {% set ns = namespace(usage=0.0, has_cost=0, has_usage=0) %}
   {% for p in c.projects %}{% for s in p.servers %}
     {% if s.status == 'running' %}{% if running_count.append(1) %}{% endif %}{% endif %}
     {% if s.status == 'off' %}{% if down_count.append(1) %}{% endif %}{% endif %}
+    {% if s.cost_monthly_eur %}{% set ns.has_cost = ns.has_cost + 1 %}{% endif %}
+    {% if s.current_usage_eur is not none %}{% set ns.usage = ns.usage + s.current_usage_eur %}{% set ns.has_usage = ns.has_usage + 1 %}{% endif %}
   {% endfor %}{% endfor %}
   <a href="/customer/{{ c.slug }}" class="card-link">
   <div class="card">
     <div class="flex-between">
       <div class="card-title">{{ c.name }}</div>
-      {{ cost(c.total_cost_monthly_eur) }}
+      <div style="text-align:right;">
+        {{ cost(c.total_cost_monthly_eur) }}
+        {% if ns.has_cost > 0 and ns.has_usage == ns.has_cost %}<br><span class="text-xs text-muted">&euro;{{ "%.2f"|format(ns.usage) }} used</span>{% endif %}
+      </div>
     </div>
     <div class="card-subtitle">
       {{ c.projects|length }} project{{ "s" if c.projects|length != 1 }}
@@ -141,13 +161,22 @@
 
 {% elif group == "provider" %}
   {% for provider_name, servers in providers.items() %}
+  {% set ns = namespace(monthly=0.0, usage=0.0, has_cost=0, has_usage=0) %}
+  {% for s in servers %}
+    {% if s.cost_monthly_eur %}{% set ns.monthly = ns.monthly + s.cost_monthly_eur %}{% set ns.has_cost = ns.has_cost + 1 %}{% endif %}
+    {% if s.current_usage_eur is not none %}{% set ns.usage = ns.usage + s.current_usage_eur %}{% set ns.has_usage = ns.has_usage + 1 %}{% endif %}
+  {% endfor %}
   <div class="card">
     <div class="flex-between mb-sm">
       <div class="flex-center">{{ badge(provider_name) }} <span class="text-muted text-sm">{{ servers|length }} server{{ "s" if servers|length != 1 }}</span></div>
+      <div class="text-sm" style="text-align:right;">
+        {% if ns.monthly %}<span>&euro;{{ "%.0f"|format(ns.monthly) }}/mo</span>{% endif %}
+        {% if ns.has_cost > 0 and ns.has_usage == ns.has_cost %}<br><span class="text-muted">&euro;{{ "%.2f"|format(ns.usage) }} used</span>{% endif %}
+      </div>
     </div>
     <div class="tbl-wrap">
-    <table class="tbl dashboard-table">
-      <thead><tr><th data-sort>Hostname</th><th data-sort>Project</th><th data-sort class="hide-mobile">Env</th><th data-sort>Status</th><th data-sort class="hide-mobile">Type</th><th data-sort class="hide-mobile">Specs</th><th data-sort class="hide-mobile">Containers</th><th data-sort>Cost</th></tr></thead>
+    <table class="tbl dashboard-table" aria-label="{{ provider_name }} servers">
+      <thead><tr><th data-sort>Hostname</th><th data-sort>Project</th><th data-sort class="hide-mobile">Env</th><th data-sort>Status</th><th data-sort class="hide-mobile">Type</th><th data-sort class="hide-mobile">Specs</th><th data-sort class="hide-mobile">Location</th><th data-sort>Cost</th></tr></thead>
       <tbody>
       {% for s in servers %}
       <tr data-status="{{ s.status|e }}">
@@ -157,8 +186,8 @@
         <td>{{ status_dot(s.status) }}</td>
         <td class="hide-mobile">{{ s.server_type or '—' }}</td>
         <td class="hide-mobile">{% if s.cpu_cores %}{{ s.cpu_cores }}C / {{ s.ram_gb }}G{% if s.disk_gb %} / {{ s.disk_gb }}GB{% endif %}{% else %}&mdash;{% endif %}</td>
-        <td class="hide-mobile">{{ s.containers|length if s.containers else '—' }}</td>
-        <td>{{ cost(s.cost_monthly_eur, '', s.cost_currency) }}</td>
+        <td class="hide-mobile">{% if s.location_city %}{% if s.location_country %}{{ s.location_country|country_flag }} {% endif %}{{ s.location_city }}{% elif s.location %}{{ s.location }}{% else %}&mdash;{% endif %}</td>
+        <td>{{ cost(s.cost_monthly_eur, '/mo', s.cost_currency) }}{% if s.current_usage_eur is not none %}<br><span class="text-xs text-muted">&euro;{{ "%.2f"|format(s.current_usage_eur) }} used</span>{% endif %}</td>
       </tr>
       {% endfor %}
       </tbody>
@@ -167,31 +196,5 @@
   </div>
   {% endfor %}
 
-{% elif group == "environment" %}
-  {% for env_name, servers in environments.items() %}
-  <div class="card">
-    <div class="flex-between mb-sm">
-      <div class="card-title">{{ env_name }} <span class="text-muted text-sm">&mdash; {{ servers|length }} server{{ "s" if servers|length != 1 }}</span></div>
-    </div>
-    <div class="tbl-wrap">
-    <table class="tbl dashboard-table">
-      <thead><tr><th data-sort>Hostname</th><th data-sort>Project</th><th data-sort>Provider</th><th data-sort>Status</th><th data-sort class="hide-mobile">Specs</th><th data-sort class="hide-mobile">Containers</th><th data-sort>Cost</th></tr></thead>
-      <tbody>
-      {% for s in servers %}
-      <tr data-status="{{ s.status|e }}">
-        <td><a href="/server/{{ s.hostname }}">{{ s.hostname }}</a>{% if capacity_warning_hostnames is defined and s.hostname in capacity_warning_hostnames %} <span class="trend-warn" title="Capacity warning">&#9650;</span>{% endif %}</td>
-        <td>{{ s.project or '—' }}</td>
-        <td>{{ badge(s.provider) }}</td>
-        <td>{{ status_dot(s.status) }}</td>
-        <td class="hide-mobile">{% if s.cpu_cores %}{{ s.cpu_cores }}C / {{ s.ram_gb }}G{% if s.disk_gb %} / {{ s.disk_gb }}GB{% endif %}{% else %}&mdash;{% endif %}</td>
-        <td class="hide-mobile">{{ s.containers|length if s.containers else '—' }}</td>
-        <td>{{ cost(s.cost_monthly_eur, '', s.cost_currency) }}</td>
-      </tr>
-      {% endfor %}
-      </tbody>
-    </table>
-    </div>
-  </div>
-  {% endfor %}
 {% endif %}
 </div>

@@ -1,6 +1,7 @@
 import pytest
+from cryptography.fernet import Fernet
 from fastapi import FastAPI
-from fastapi.testclient import TestClient
+from httpx import ASGITransport, AsyncClient
 
 from app.crypto import Crypto
 from app.db import Database
@@ -17,8 +18,8 @@ from app.web.routes import router
 
 
 @pytest.fixture
-async def populated_db(tmp_path):
-    db = Database(tmp_path / "test.db")
+async def populated_db(pg_dsn):
+    db = Database(pg_dsn)
     await db.connect()
     customers = [
         Customer(
@@ -74,20 +75,28 @@ async def populated_db(tmp_path):
     ]
     await db.store_customers(customers)
     yield db
+    async with db._pool.acquire() as conn:
+        await conn.execute(
+            "TRUNCATE customers, collection_runs, admin_providers, admin_customers, "
+            "admin_static_hosts, admin_external_services, cached_utilization, "
+            "cached_optimizations, server_type_catalog, cached_trends, "
+            "revoked_sessions, schema_version CASCADE"
+        )
     await db.close()
 
 
 @pytest.fixture
-def client(populated_db):
+async def client(populated_db):
     app = FastAPI()
     app.state.db = populated_db
     app.include_router(router)
-    return TestClient(app)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        yield c
 
 
 @pytest.mark.asyncio
 async def test_dashboard_renders(client):
-    resp = client.get("/")
+    resp = await client.get("/")
     assert resp.status_code == 200
     assert "Test Co" in resp.text
     assert "Other Co" in resp.text
@@ -96,7 +105,7 @@ async def test_dashboard_renders(client):
 
 @pytest.mark.asyncio
 async def test_dashboard_customer_cards(client):
-    resp = client.get("/?group=customer")
+    resp = await client.get("/?group=customer")
     assert resp.status_code == 200
     assert "test-co" in resp.text  # slug in link
     assert "Hetzner Cloud" in resp.text or "hetzner_cloud" in resp.text
@@ -104,22 +113,16 @@ async def test_dashboard_customer_cards(client):
 
 @pytest.mark.asyncio
 async def test_dashboard_provider_grouping(client):
-    resp = client.get("/?group=provider")
+    resp = await client.get("/?group=provider")
     assert resp.status_code == 200
     assert "app-prod" in resp.text
     assert "other-prod" in resp.text
 
 
-@pytest.mark.asyncio
-async def test_dashboard_environment_grouping(client):
-    resp = client.get("/?group=environment")
-    assert resp.status_code == 200
-    assert "prod" in resp.text
-
 
 @pytest.mark.asyncio
 async def test_dashboard_htmx_partial(client):
-    resp = client.get("/?group=customer", headers={"HX-Request": "true"})
+    resp = await client.get("/?group=customer", headers={"HX-Request": "true"})
     assert resp.status_code == 200
     # Should be partial (no full HTML structure)
     assert "<!DOCTYPE html>" not in resp.text
@@ -128,7 +131,7 @@ async def test_dashboard_htmx_partial(client):
 
 @pytest.mark.asyncio
 async def test_customer_detail(client):
-    resp = client.get("/customer/test-co")
+    resp = await client.get("/customer/test-co")
     assert resp.status_code == 200
     assert "Test Co" in resp.text
     assert "proj-a" in resp.text
@@ -138,13 +141,13 @@ async def test_customer_detail(client):
 
 @pytest.mark.asyncio
 async def test_customer_not_found(client):
-    resp = client.get("/customer/nonexistent")
+    resp = await client.get("/customer/nonexistent")
     assert resp.status_code == 404
 
 
 @pytest.mark.asyncio
 async def test_server_detail(client):
-    resp = client.get("/server/app-prod")
+    resp = await client.get("/server/app-prod")
     assert resp.status_code == 200
     assert "app-prod" in resp.text
     assert "backend" in resp.text
@@ -155,7 +158,7 @@ async def test_server_detail(client):
 
 @pytest.mark.asyncio
 async def test_server_health_checks_shown(client):
-    resp = client.get("/server/app-prod")
+    resp = await client.get("/server/app-prod")
     assert resp.status_code == 200
     assert "/health" in resp.text
     assert "42" in resp.text  # response time
@@ -163,13 +166,13 @@ async def test_server_health_checks_shown(client):
 
 @pytest.mark.asyncio
 async def test_server_not_found(client):
-    resp = client.get("/server/nonexistent")
+    resp = await client.get("/server/nonexistent")
     assert resp.status_code == 404
 
 
 @pytest.mark.asyncio
 async def test_dashboard_stats_bar(client):
-    resp = client.get("/")
+    resp = await client.get("/")
     assert resp.status_code == 200
     # Stats bar should show total server count and running count
     assert "Total Servers" in resp.text
@@ -178,7 +181,7 @@ async def test_dashboard_stats_bar(client):
 
 @pytest.mark.asyncio
 async def test_dashboard_search_on_all_views(client):
-    resp = client.get("/?group=customer")
+    resp = await client.get("/?group=customer")
     assert resp.status_code == 200
     assert "search-input" in resp.text  # search input present
 
@@ -186,7 +189,7 @@ async def test_dashboard_search_on_all_views(client):
 @pytest.mark.asyncio
 async def test_dashboard_health_banner(client):
     """Dashboard shows an operational status or down alert."""
-    resp = client.get("/")
+    resp = await client.get("/")
     assert resp.status_code == 200
     assert "alert-banner" in resp.text
     # Verify banner has actual health content
@@ -195,7 +198,7 @@ async def test_dashboard_health_banner(client):
 
 @pytest.mark.asyncio
 async def test_customer_detail_stats(client):
-    resp = client.get("/customer/test-co")
+    resp = await client.get("/customer/test-co")
     assert resp.status_code == 200
     assert "stat-card" in resp.text
     assert "Servers" in resp.text
@@ -203,14 +206,14 @@ async def test_customer_detail_stats(client):
 
 @pytest.mark.asyncio
 async def test_server_detail_section_nav(client):
-    resp = client.get("/server/app-prod")
+    resp = await client.get("/server/app-prod")
     assert resp.status_code == 200
     assert "section-nav" in resp.text or "Containers" in resp.text
 
 
 @pytest.mark.asyncio
 async def test_404_has_search(client):
-    resp = client.get("/customer/nonexistent")
+    resp = await client.get("/customer/nonexistent")
     assert resp.status_code == 404
     assert "Dashboard" in resp.text
     assert "Search" in resp.text
@@ -218,27 +221,27 @@ async def test_404_has_search(client):
 
 @pytest.mark.asyncio
 async def test_optimizations_page(client):
-    resp = client.get("/optimizations")
+    resp = await client.get("/optimizations")
     assert resp.status_code == 200
     assert "Optimizations" in resp.text or "optimization" in resp.text.lower()
 
 
 @pytest.mark.asyncio
 async def test_external_services_in_customer(client):
-    resp = client.get("/customer/test-co")
+    resp = await client.get("/customer/test-co")
     assert resp.status_code == 200
     assert "test.com" in resp.text
     assert "DNS" in resp.text
 
 
 @pytest.mark.asyncio
-async def test_dashboard_fallback_from_admin_db(tmp_path):
+async def test_dashboard_fallback_from_admin_db(pg_dsn):
     """When customer cache is empty but admin DB has customers, dashboard shows them via reconciler fallback."""
     from app.config import AppConfig, ConnectorsConfig
 
-    db = Database(tmp_path / "fallback.db")
+    db = Database(pg_dsn)
     await db.connect()
-    crypto = Crypto(key_path=str(tmp_path / ".key"))
+    crypto = Crypto(key=Fernet.generate_key())
 
     # Seed admin DB with a customer and static host (but don't call store_customers)
     await db.create_admin_customer("Fallback Co", "fallback-co")
@@ -261,19 +264,26 @@ async def test_dashboard_fallback_from_admin_db(tmp_path):
     app.state.config = bootstrap
     app.include_router(router)
 
-    test_client = TestClient(app)
-    resp = test_client.get("/")
-    assert resp.status_code == 200
-    assert "Fallback Co" in resp.text
-    assert "1 server" in resp.text  # customer card shows server count
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as test_client:
+        resp = await test_client.get("/")
+        assert resp.status_code == 200
+        assert "Fallback Co" in resp.text
+        assert "1 server" in resp.text  # customer card shows server count
 
+    async with db._pool.acquire() as conn:
+        await conn.execute(
+            "TRUNCATE customers, collection_runs, admin_providers, admin_customers, "
+            "admin_static_hosts, admin_external_services, cached_utilization, "
+            "cached_optimizations, server_type_catalog, cached_trends, "
+            "revoked_sessions, schema_version CASCADE"
+        )
     await db.close()
 
 
 @pytest.mark.asyncio
-async def test_dashboard_fallback_graceful_without_crypto(tmp_path):
+async def test_dashboard_fallback_graceful_without_crypto(pg_dsn):
     """When crypto is missing, fallback is skipped and dashboard still renders."""
-    db = Database(tmp_path / "nocrypto.db")
+    db = Database(pg_dsn)
     await db.connect()
     await db.create_admin_customer("Ghost Co", "ghost")
 
@@ -282,66 +292,94 @@ async def test_dashboard_fallback_graceful_without_crypto(tmp_path):
     # No crypto or config set on app.state
 
     app.include_router(router)
-    test_client = TestClient(app)
 
-    resp = test_client.get("/")
-    assert resp.status_code == 200
-    # Should show empty state, not crash
-    assert "No customers configured" in resp.text
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as test_client:
+        resp = await test_client.get("/")
+        assert resp.status_code == 200
+        # Should show empty state, not crash
+        assert "No customers configured" in resp.text
 
+    async with db._pool.acquire() as conn:
+        await conn.execute(
+            "TRUNCATE customers, collection_runs, admin_providers, admin_customers, "
+            "admin_static_hosts, admin_external_services, cached_utilization, "
+            "cached_optimizations, server_type_catalog, cached_trends, "
+            "revoked_sessions, schema_version CASCADE"
+        )
     await db.close()
 
 
 @pytest.mark.asyncio
-async def test_login_page_renders(tmp_path):
+async def test_login_page_renders(pg_dsn):
     """Login page renders without requiring auth."""
-    db = Database(tmp_path / "login.db")
+    db = Database(pg_dsn)
     await db.connect()
 
     app = FastAPI()
     app.state.db = db
     app.include_router(router)
-    test_client = TestClient(app)
 
-    resp = test_client.get("/login")
-    assert resp.status_code == 200
-    assert "password" in resp.text.lower()
-    assert "Sign in" in resp.text
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as test_client:
+        resp = await test_client.get("/login")
+        assert resp.status_code == 200
+        assert "password" in resp.text.lower()
+        assert "Sign in" in resp.text
 
+    async with db._pool.acquire() as conn:
+        await conn.execute(
+            "TRUNCATE customers, collection_runs, admin_providers, admin_customers, "
+            "admin_static_hosts, admin_external_services, cached_utilization, "
+            "cached_optimizations, server_type_catalog, cached_trends, "
+            "revoked_sessions, schema_version CASCADE"
+        )
     await db.close()
 
 
 @pytest.mark.asyncio
-async def test_login_post_without_auth_configured(tmp_path):
+async def test_login_post_without_auth_configured(pg_dsn):
     """POST /login fails gracefully when OVERVIEW_AUTH_PASSWORD is not set."""
-    db = Database(tmp_path / "noauth.db")
+    db = Database(pg_dsn)
     await db.connect()
 
     app = FastAPI()
     app.state.db = db
     app.include_router(router)
-    test_client = TestClient(app)
 
-    resp = test_client.post("/login", data={"password": "anything"}, follow_redirects=False)
-    assert resp.status_code == 200
-    assert "Invalid password" in resp.text
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as test_client:
+        resp = await test_client.post("/login", data={"password": "anything"}, follow_redirects=False)
+        assert resp.status_code == 401
+        assert "Invalid password" in resp.text
 
+    async with db._pool.acquire() as conn:
+        await conn.execute(
+            "TRUNCATE customers, collection_runs, admin_providers, admin_customers, "
+            "admin_static_hosts, admin_external_services, cached_utilization, "
+            "cached_optimizations, server_type_catalog, cached_trends, "
+            "revoked_sessions, schema_version CASCADE"
+        )
     await db.close()
 
 
 @pytest.mark.asyncio
-async def test_logout_redirects_to_login(tmp_path):
+async def test_logout_redirects_to_login(pg_dsn):
     """POST /logout clears cookie and redirects to login."""
-    db = Database(tmp_path / "logout.db")
+    db = Database(pg_dsn)
     await db.connect()
 
     app = FastAPI()
     app.state.db = db
     app.include_router(router)
-    test_client = TestClient(app)
 
-    resp = test_client.post("/logout", follow_redirects=False)
-    assert resp.status_code == 302
-    assert "/login" in resp.headers["location"]
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as test_client:
+        resp = await test_client.post("/logout", follow_redirects=False)
+        assert resp.status_code == 302
+        assert "/login" in resp.headers["location"]
 
+    async with db._pool.acquire() as conn:
+        await conn.execute(
+            "TRUNCATE customers, collection_runs, admin_providers, admin_customers, "
+            "admin_static_hosts, admin_external_services, cached_utilization, "
+            "cached_optimizations, server_type_catalog, cached_trends, "
+            "revoked_sessions, schema_version CASCADE"
+        )
     await db.close()

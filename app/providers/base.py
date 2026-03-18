@@ -31,3 +31,6 @@ class CloudProvider(ABC):
     async def list_server_types(self) -> list[Any]:
         """Return available server types with specs. Default: not implemented."""
         return []
+
+    async def close(self) -> None:
+        """Release held resources (e.g. HTTP clients). Override in subclasses."""

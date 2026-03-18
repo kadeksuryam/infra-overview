@@ -2,7 +2,7 @@ import json
 import pytest
 from cryptography.fernet import Fernet
 from fastapi import FastAPI
-from fastapi.testclient import TestClient
+from httpx import ASGITransport, AsyncClient
 
 from app.admin.routes import router as admin_router
 from app.crypto import Crypto
@@ -10,8 +10,8 @@ from app.db import Database
 
 
 @pytest.fixture
-async def admin_app(tmp_path):
-    db = Database(tmp_path / "admin_test.db")
+async def admin_app(pg_dsn):
+    db = Database(pg_dsn)
     await db.connect()
     crypto = Crypto(key=Fernet.generate_key())
 
@@ -22,20 +22,28 @@ async def admin_app(tmp_path):
     app.include_router(admin_router)
 
     yield app, db, crypto
+    async with db._pool.acquire() as conn:
+        await conn.execute(
+            "TRUNCATE customers, collection_runs, admin_providers, admin_customers, "
+            "admin_static_hosts, admin_external_services, cached_utilization, "
+            "cached_optimizations, server_type_catalog, cached_trends, "
+            "revoked_sessions, schema_version CASCADE"
+        )
     await db.close()
 
 
 @pytest.fixture
-def client(admin_app):
+async def client(admin_app):
     app, db, crypto = admin_app
-    return TestClient(app)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        yield c
 
 
 # --- Settings page ---
 
 @pytest.mark.asyncio
 async def test_settings_page_renders(client):
-    resp = client.get("/admin/settings")
+    resp = await client.get("/admin/settings")
     assert resp.status_code == 200
     assert "Providers" in resp.text
     assert "Customers" in resp.text
@@ -46,7 +54,7 @@ async def test_settings_page_renders(client):
 
 @pytest.mark.asyncio
 async def test_settings_tab_switching(client):
-    resp = client.get("/admin/tab/customers", headers={"HX-Request": "true"})
+    resp = await client.get("/admin/tab/customers", headers={"HX-Request": "true"})
     assert resp.status_code == 200
     assert "Customers" in resp.text
 
@@ -56,7 +64,7 @@ async def test_settings_tab_switching(client):
 @pytest.mark.asyncio
 async def test_create_provider(client, admin_app):
     app, db, crypto = admin_app
-    resp = client.post("/admin/providers", data={
+    resp = await client.post("/admin/providers", data={
         "type": "hetzner_cloud",
         "name": "test-project",
         "token": "fake-token-123",
@@ -80,7 +88,7 @@ async def test_create_provider_with_customer(client, admin_app):
     app, db, crypto = admin_app
     await db.create_admin_customer("Test Co", "test-co")
 
-    resp = client.post("/admin/providers", data={
+    resp = await client.post("/admin/providers", data={
         "type": "hetzner_cloud",
         "name": "test-project",
         "customer_slug": "test-co",
@@ -95,7 +103,7 @@ async def test_create_provider_with_customer(client, admin_app):
 
 @pytest.mark.asyncio
 async def test_create_provider_requires_credentials(client, admin_app):
-    resp = client.post("/admin/providers", data={
+    resp = await client.post("/admin/providers", data={
         "type": "hetzner_cloud",
         "name": "no-token",
         "token": "",
@@ -114,7 +122,7 @@ async def test_update_provider_name_only(client, admin_app):
     encrypted = crypto.encrypt(json.dumps({"token": "original-token"}))
     pid = await db.create_admin_provider("hetzner_cloud", "old-name", encrypted)
 
-    resp = client.post("/admin/providers", data={
+    resp = await client.post("/admin/providers", data={
         "id": str(pid),
         "type": "hetzner_cloud",
         "name": "new-name",
@@ -135,7 +143,7 @@ async def test_update_provider_credentials(client, admin_app):
     encrypted = crypto.encrypt(json.dumps({"token": "old-token"}))
     pid = await db.create_admin_provider("hetzner_cloud", "proj", encrypted)
 
-    resp = client.post("/admin/providers", data={
+    resp = await client.post("/admin/providers", data={
         "id": str(pid),
         "type": "hetzner_cloud",
         "name": "proj",
@@ -154,7 +162,7 @@ async def test_delete_provider(client, admin_app):
     encrypted = crypto.encrypt(json.dumps({"token": "x"}))
     pid = await db.create_admin_provider("hetzner_cloud", "to-delete", encrypted)
 
-    resp = client.delete(f"/admin/providers/{pid}")
+    resp = await client.delete(f"/admin/providers/{pid}")
     assert resp.status_code == 200
 
     providers = await db.list_admin_providers()
@@ -163,7 +171,7 @@ async def test_delete_provider(client, admin_app):
 
 @pytest.mark.asyncio
 async def test_provider_new_form(client):
-    resp = client.get("/admin/providers/new")
+    resp = await client.get("/admin/providers/new")
     assert resp.status_code == 200
     assert "Save" in resp.text
     assert "hetzner_cloud" in resp.text
@@ -175,7 +183,7 @@ async def test_provider_edit_form(client, admin_app):
     encrypted = crypto.encrypt(json.dumps({"token": "x"}))
     pid = await db.create_admin_provider("hetzner_cloud", "my-proj", encrypted)
 
-    resp = client.get(f"/admin/providers/{pid}/edit")
+    resp = await client.get(f"/admin/providers/{pid}/edit")
     assert resp.status_code == 200
     assert "my-proj" in resp.text
     assert "Update" in resp.text
@@ -183,7 +191,7 @@ async def test_provider_edit_form(client, admin_app):
 
 @pytest.mark.asyncio
 async def test_test_connection_unknown_type(client):
-    resp = client.post("/admin/providers/test", data={
+    resp = await client.post("/admin/providers/test", data={
         "type": "unknown_provider",
     })
     assert resp.status_code == 200
@@ -195,7 +203,7 @@ async def test_test_connection_unknown_type(client):
 @pytest.mark.asyncio
 async def test_create_customer(client, admin_app):
     app, db, crypto = admin_app
-    resp = client.post("/admin/customers", data={
+    resp = await client.post("/admin/customers", data={
         "name": "Test Co",
         "slug": "test-co",
     })
@@ -212,7 +220,7 @@ async def test_update_customer(client, admin_app):
     app, db, crypto = admin_app
     cid = await db.create_admin_customer("Old Name", "old")
 
-    resp = client.post("/admin/customers", data={
+    resp = await client.post("/admin/customers", data={
         "id": str(cid),
         "name": "New Name",
         "slug": "new",
@@ -229,7 +237,7 @@ async def test_delete_customer(client, admin_app):
     app, db, crypto = admin_app
     cid = await db.create_admin_customer("Del", "del")
 
-    resp = client.delete(f"/admin/customers/{cid}")
+    resp = await client.delete(f"/admin/customers/{cid}")
     assert resp.status_code == 200
 
     assert len(await db.list_admin_customers()) == 0
@@ -240,7 +248,7 @@ async def test_delete_customer(client, admin_app):
 @pytest.mark.asyncio
 async def test_create_static_host(client, admin_app):
     app, db, crypto = admin_app
-    resp = client.post("/admin/static-hosts", data={
+    resp = await client.post("/admin/static-hosts", data={
         "hostname": "my-host",
         "project": "proj-a",
         "environment": "prod",
@@ -259,7 +267,7 @@ async def test_create_static_host(client, admin_app):
 async def test_create_static_host_with_customer(client, admin_app):
     app, db, crypto = admin_app
     await db.create_admin_customer("Test Co", "test-co")
-    resp = client.post("/admin/static-hosts", data={
+    resp = await client.post("/admin/static-hosts", data={
         "hostname": "my-host",
         "customer_slug": "test-co",
         "project": "proj-a",
@@ -277,7 +285,7 @@ async def test_delete_static_host(client, admin_app):
     app, db, crypto = admin_app
     hid = await db.create_admin_static_host("h1", "p", "prod", "manual", None)
 
-    resp = client.delete(f"/admin/static-hosts/{hid}")
+    resp = await client.delete(f"/admin/static-hosts/{hid}")
     assert resp.status_code == 200
     assert len(await db.list_admin_static_hosts()) == 0
 
@@ -287,7 +295,7 @@ async def test_delete_static_host(client, admin_app):
 @pytest.mark.asyncio
 async def test_create_external_service(client, admin_app):
     app, db, crypto = admin_app
-    resp = client.post("/admin/external-services", data={
+    resp = await client.post("/admin/external-services", data={
         "project": "proj-a",
         "platform": "cloudflare",
         "name": "example.com",
@@ -308,7 +316,7 @@ async def test_delete_external_service(client, admin_app):
     app, db, crypto = admin_app
     sid = await db.create_admin_external_service("p", "sentry", "s", None, None, None)
 
-    resp = client.delete(f"/admin/external-services/{sid}")
+    resp = await client.delete(f"/admin/external-services/{sid}")
     assert resp.status_code == 200
     assert len(await db.list_admin_external_services()) == 0
 
@@ -374,7 +382,7 @@ async def test_provider_customer_map(admin_app):
 
 @pytest.mark.asyncio
 async def test_create_provider_bad_name(client, admin_app):
-    resp = client.post("/admin/providers", data={
+    resp = await client.post("/admin/providers", data={
         "type": "hetzner_cloud",
         "name": "!Bad@Name#",
         "token": "fake-token",
@@ -388,7 +396,7 @@ async def test_create_provider_bad_name(client, admin_app):
 
 @pytest.mark.asyncio
 async def test_create_customer_bad_slug(client, admin_app):
-    resp = client.post("/admin/customers", data={
+    resp = await client.post("/admin/customers", data={
         "name": "Test",
         "slug": "BAD SLUG!",
     })
@@ -401,7 +409,7 @@ async def test_create_customer_bad_slug(client, admin_app):
 
 @pytest.mark.asyncio
 async def test_create_static_host_bad_ip(client, admin_app):
-    resp = client.post("/admin/static-hosts", data={
+    resp = await client.post("/admin/static-hosts", data={
         "hostname": "host-1",
         "project": "proj",
         "environment": "prod",
@@ -417,7 +425,7 @@ async def test_create_static_host_bad_ip(client, admin_app):
 
 @pytest.mark.asyncio
 async def test_create_external_service_negative_cost(client, admin_app):
-    resp = client.post("/admin/external-services", data={
+    resp = await client.post("/admin/external-services", data={
         "project": "proj",
         "platform": "cloudflare",
         "name": "test.com",
@@ -435,7 +443,7 @@ async def test_create_external_service_negative_cost(client, admin_app):
 @pytest.mark.asyncio
 async def test_create_customer_with_prometheus(client, admin_app):
     app, db, crypto = admin_app
-    resp = client.post("/admin/customers", data={
+    resp = await client.post("/admin/customers", data={
         "name": "Acme Corp",
         "slug": "acme",
         "prometheus_url": "https://prom.acme.com",
@@ -456,7 +464,7 @@ async def test_create_customer_with_prometheus(client, admin_app):
 @pytest.mark.asyncio
 async def test_create_customer_without_prometheus(client, admin_app):
     app, db, crypto = admin_app
-    resp = client.post("/admin/customers", data={
+    resp = await client.post("/admin/customers", data={
         "name": "Beta Inc",
         "slug": "beta",
     })
@@ -478,7 +486,7 @@ async def test_update_customer_keeps_existing_token(client, admin_app):
         prometheus_token=token_enc,
     )
 
-    resp = client.post("/admin/customers", data={
+    resp = await client.post("/admin/customers", data={
         "id": str(cid),
         "name": "Acme",
         "slug": "acme",
@@ -501,7 +509,7 @@ async def test_update_customer_clears_prometheus(client, admin_app):
         prometheus_token=crypto.encrypt("tok"),
     )
 
-    resp = client.post("/admin/customers", data={
+    resp = await client.post("/admin/customers", data={
         "id": str(cid),
         "name": "Acme",
         "slug": "acme",
@@ -524,7 +532,7 @@ async def test_customer_edit_form_shows_prometheus(client, admin_app):
         prometheus_token=crypto.encrypt("tok"),
     )
 
-    resp = client.get(f"/admin/customers/{cid}/edit")
+    resp = await client.get(f"/admin/customers/{cid}/edit")
     assert resp.status_code == 200
     assert "prom.acme.com" in resp.text
     assert "leave blank to keep" in resp.text

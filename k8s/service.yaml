@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: infra-overview
+  namespace: infra-overview
+  labels:
+    app: infra-overview
+spec:
+  type: ClusterIP
+  selector:
+    app: infra-overview
+  ports:
+    - port: 80
+      targetPort: http
+      protocol: TCP
+      name: http

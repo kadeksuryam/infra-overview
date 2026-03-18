@@ -8,16 +8,7 @@ from cryptography.fernet import Fernet
 
 from app.config import AppConfig, ConnectorsConfig
 from app.crypto import Crypto
-from app.db import Database
 from app.scheduler import Scheduler, _sanitize_error
-
-
-@pytest.fixture
-async def db(tmp_path):
-    database = Database(tmp_path / "scheduler_test.db")
-    await database.connect()
-    yield database
-    await database.close()
 
 
 @pytest.fixture
@@ -85,8 +76,8 @@ async def test_sequential_run_once_both_execute(db, crypto, bootstrap_config):
 
 @pytest.mark.asyncio
 async def test_metrics_collection_in_scheduler(db, crypto, bootstrap_config):
-    """Scheduler should run without errors when a customer has node metrics configured."""
-    await db.create_admin_customer("Acme", "acme", node_exporter_port=9100, cadvisor_port=8080)
+    """Scheduler should run without errors when a customer has connectors configured."""
+    await db.create_admin_customer("Acme", "acme")
 
     scheduler = Scheduler(bootstrap_config, db, crypto)
     # Should complete without errors (no servers to scrape)

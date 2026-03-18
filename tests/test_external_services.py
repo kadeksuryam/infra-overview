@@ -1,6 +1,6 @@
 import pytest
 
-from app.config import AppConfig, CustomerConfig, ExternalServiceConfig, load_config
+from app.config import AppConfig, CustomerConfig, ExternalServiceConfig
 from app.models import DiscoveredServer, ExternalService
 from app.reconciler import reconcile
 
@@ -72,8 +72,3 @@ def test_unknown_project_warns_no_crash(config_with_services):
     assert len(customers) == 2
 
 
-def test_load_external_services_from_yaml(tmp_config):
-    config = load_config(tmp_config)
-    assert len(config.external_services) == 2
-    assert config.external_services[0].platform == "cloudflare"
-    assert config.external_services[0].name == "test.com"

@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 class CustomerMixin:
     async def store_customers(self, customers: list[Customer]) -> None:
-        if not self._pool and not self._db:
+        if not self._pool:
             return
         now = _utc_now()
         queries = []
@@ -23,9 +23,15 @@ class CustomerMixin:
                 (c.slug, c.model_dump_json(), now),
             ))
         await self._execute_many_in_transaction(queries)
+        # Invalidate the API response cache so consumers see fresh data
+        try:
+            from app.api.routes import invalidate_customer_cache
+            invalidate_customer_cache()
+        except ImportError:
+            pass
 
     async def load_customers(self) -> list[Customer]:
-        if not self._pool and not self._db:
+        if not self._pool:
             return []
         rows = await self._fetch("SELECT data FROM customers ORDER BY slug")
         customers = []
@@ -37,6 +43,6 @@ class CustomerMixin:
         return customers
 
     async def get_last_updated(self) -> str | None:
-        if not self._pool and not self._db:
+        if not self._pool:
             return None
         return await self._fetchval("SELECT MAX(updated_at) FROM customers")

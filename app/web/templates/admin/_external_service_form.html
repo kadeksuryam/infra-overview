@@ -3,26 +3,20 @@
     <form hx-post="/admin/external-services" hx-target="#admin-content" hx-swap="innerHTML">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         {% if editing %}<input type="hidden" name="id" value="{{ service.id }}">{% endif %}
-        <div class="form-row">
-            <div class="form-group">
-                <label>Customer</label>
-                <select name="customer_slug">
-                    <option value="">-- No customer --</option>
-                    {% for c in customers %}
-                    <option value="{{ c.slug }}" {% if service and service.customer_slug == c.slug %}selected{% endif %}>{{ c.name }}</option>
-                    {% endfor %}
-                </select>
-            </div>
-            <div class="form-group">
-                <label>Project</label>
-                <input type="text" name="project" value="{{ service.project if service else '' }}" required placeholder="e.g., pv-site-v2">
-            </div>
+        <div class="form-group">
+            <label>Customer</label>
+            <select name="customer_slug">
+                <option value="">-- No customer --</option>
+                {% for c in customers %}
+                <option value="{{ c.slug }}" {% if service and service.customer_slug == c.slug %}selected{% endif %}>{{ c.name }}</option>
+                {% endfor %}
+            </select>
         </div>
         <div class="form-row">
             <div class="form-group">
                 <label>Platform</label>
                 <select name="platform">
-                    {% for p in ['cloudflare', 'sentry', 'mailgun', 'aws_s3', 'github', 'stripe', 'other'] %}
+                    {% for p in ['cloudflare', 'mailgun', 'other'] %}
                     <option value="{{ p }}" {% if service and service.platform == p %}selected{% endif %}>{{ p|replace('_', ' ')|title }}</option>
                     {% endfor %}
                 </select>

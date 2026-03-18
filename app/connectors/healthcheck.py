@@ -63,7 +63,7 @@ class HealthcheckConnector(Connector):
                 status = "down"
                 if attempt < max_attempts - 1:
                     continue  # retry once on transient failure
-            except Exception:
+            except (httpx.HTTPError, OSError, ValueError):
                 logger.warning("Healthcheck failed for %s at %s (attempt %d)", hostname, ep.url, attempt + 1)
                 status = "down"
                 break  # non-transient error, don't retry

@@ -20,3 +20,6 @@ class Connector(ABC):
                 result = await self.collect(server)
                 results.append(result)
         return results
+
+    async def close(self) -> None:
+        """Release held resources (e.g. HTTP clients). Override in subclasses."""

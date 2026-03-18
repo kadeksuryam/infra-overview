@@ -23,7 +23,7 @@ class ProviderMixin:
     _ALLOWED_UPDATE_FIELDS = _ALLOWED_UPDATE_FIELDS
 
     async def list_admin_providers(self) -> list[dict]:
-        if not self._pool and not self._db:
+        if not self._pool:
             return []
         return await self._fetch(
             "SELECT id, type, name, customer_slug, enabled, last_sync_status, last_sync_error, "
@@ -32,7 +32,7 @@ class ProviderMixin:
         )
 
     async def get_admin_provider(self, provider_id: int) -> dict | None:
-        if not self._pool and not self._db:
+        if not self._pool:
             return None
         return await self._fetchrow(
             "SELECT * FROM admin_providers WHERE id = $1", provider_id,
@@ -40,7 +40,7 @@ class ProviderMixin:
 
     async def create_admin_provider(self, ptype: str, name: str, encrypted_creds: str,
                                      customer_slug: str | None = None) -> int:
-        if not self._pool and not self._db:
+        if not self._pool:
             return 0
         now = _utc_now()
         return await self._execute_returning_id(
@@ -52,7 +52,7 @@ class ProviderMixin:
     async def update_admin_provider(self, provider_id: int, name: str | None = None,
                                      encrypted_creds: str | None = None,
                                      customer_slug: str | None = _SENTINEL) -> None:
-        if not self._pool and not self._db:
+        if not self._pool:
             return
         now = _utc_now()
         field_map: dict[str, object] = {"updated_at": now}
@@ -76,13 +76,13 @@ class ProviderMixin:
         )
 
     async def delete_admin_provider(self, provider_id: int) -> None:
-        if not self._pool and not self._db:
+        if not self._pool:
             return
         await self._execute("DELETE FROM admin_providers WHERE id = $1", provider_id)
 
     async def update_admin_provider_sync(self, name: str, server_count: int,
                                           status: str, error: str | None = None) -> None:
-        if not self._pool and not self._db:
+        if not self._pool:
             return
         now = _utc_now()
         await self._execute(
@@ -93,7 +93,7 @@ class ProviderMixin:
 
     async def load_admin_provider_configs(self, crypto: Crypto) -> list:
         from app.config import ProviderConfig
-        if not self._pool and not self._db:
+        if not self._pool:
             return []
         rows = await self._fetch(
             "SELECT type, name, customer_slug, credentials FROM admin_providers WHERE enabled = TRUE"
@@ -109,7 +109,7 @@ class ProviderMixin:
 
     async def get_admin_provider_customer_map(self) -> dict[str, str]:
         """Return {provider_name: customer_slug} for providers with a customer set."""
-        if not self._pool and not self._db:
+        if not self._pool:
             return {}
         rows = await self._fetch(
             "SELECT name, customer_slug FROM admin_providers WHERE customer_slug IS NOT NULL AND customer_slug != ''"

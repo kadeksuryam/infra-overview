@@ -7,7 +7,7 @@ from app.db._schema import _utc_now
 
 class CollectionRunsMixin:
     async def log_collection_run(self, status: str = "running") -> int:
-        if not self._pool and not self._db:
+        if not self._pool:
             return 0
         now = _utc_now()
         return await self._execute_returning_id(
@@ -16,7 +16,7 @@ class CollectionRunsMixin:
         )
 
     async def finish_collection_run(self, run_id: int, status: str, errors: list[str] | None = None) -> None:
-        if not self._pool and not self._db:
+        if not self._pool:
             return
         now = _utc_now()
         await self._execute(
@@ -25,7 +25,7 @@ class CollectionRunsMixin:
         )
 
     async def prune_collection_runs(self, keep: int = 100) -> None:
-        if not self._pool and not self._db:
+        if not self._pool:
             return
         await self._execute(
             "DELETE FROM collection_runs WHERE id NOT IN "

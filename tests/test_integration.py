@@ -1,12 +1,12 @@
 """End-to-end integration test: mock all external APIs, boot app, verify data flow."""
 
 import pytest
-import httpx
 import respx
+from cryptography.fernet import Fernet
 from fastapi import FastAPI
-from fastapi.testclient import TestClient
+from httpx import ASGITransport, AsyncClient
 
-from app.config import load_config, AppConfig, CustomerConfig, ProviderConfig, StaticHostConfig, ExternalServiceConfig, ConnectorsConfig, HealthcheckConfig
+from app.config import AppConfig, CustomerConfig, ProviderConfig, StaticHostConfig, ExternalServiceConfig, ConnectorsConfig, HealthcheckConfig
 from app.db import Database
 from app.models import DiscoveredServer, DiscoveredResource, HostConfig, ConnectorResult, Container
 from app.providers.hetzner_cloud import HETZNER_CLOUD_API
@@ -40,10 +40,17 @@ def integration_config():
 
 
 @pytest.fixture
-async def integration_db(tmp_path):
-    db = Database(tmp_path / "integration.db")
+async def integration_db(pg_dsn):
+    db = Database(pg_dsn)
     await db.connect()
     yield db
+    async with db._pool.acquire() as conn:
+        await conn.execute(
+            "TRUNCATE customers, collection_runs, admin_providers, admin_customers, "
+            "admin_static_hosts, admin_external_services, cached_utilization, "
+            "cached_optimizations, server_type_catalog, cached_trends, "
+            "revoked_sessions, schema_version CASCADE"
+        )
     await db.close()
 
 
@@ -103,46 +110,45 @@ async def test_full_data_flow(integration_config, integration_db):
     app.state.db = integration_db
     app.include_router(api_router)
     app.include_router(web_router)
-    client = TestClient(app)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        # Customers
+        resp = await client.get("/api/v1/customers")
+        assert resp.status_code == 200
+        body = resp.json()
+        data = body["items"]
+        assert body["total"] == 2
+        acme = next(c for c in data if c["slug"] == "acme")
+        assert acme["server_count"] == 1
+        assert acme["total_cost_monthly_eur"] == 30.0
 
-    # Customers
-    resp = client.get("/api/v1/customers")
-    assert resp.status_code == 200
-    body = resp.json()
-    data = body["items"]
-    assert body["total"] == 2
-    acme = next(c for c in data if c["slug"] == "acme")
-    assert acme["server_count"] == 1
-    assert acme["total_cost_monthly_eur"] == 30.0
+        # Server detail
+        resp = await client.get("/api/v1/servers/acme-prod")
+        assert resp.status_code == 200
+        srv = resp.json()
+        assert srv["hostname"] == "acme-prod"
+        assert srv["ip_wireguard"] == "10.10.0.1"
+        assert srv["roles"] == ["docker", "ssh"]
+        assert len(srv["containers"]) == 1
+        assert srv["containers"][0]["name"] == "webapp"
+        assert len(srv["resources"]) == 1
+        assert srv["resources"][0]["name"] == "acme-data"
 
-    # Server detail
-    resp = client.get("/api/v1/servers/acme-prod")
-    assert resp.status_code == 200
-    srv = resp.json()
-    assert srv["hostname"] == "acme-prod"
-    assert srv["ip_wireguard"] == "10.10.0.1"
-    assert srv["roles"] == ["docker", "ssh"]
-    assert len(srv["containers"]) == 1
-    assert srv["containers"][0]["name"] == "webapp"
-    assert len(srv["resources"]) == 1
-    assert srv["resources"][0]["name"] == "acme-data"
+        # Static host
+        resp = await client.get("/api/v1/servers/on-prem-1")
+        assert resp.status_code == 200
+        assert resp.json()["provider"] == "proxmox"
 
-    # Static host
-    resp = client.get("/api/v1/servers/on-prem-1")
-    assert resp.status_code == 200
-    assert resp.json()["provider"] == "proxmox"
+        # External services
+        resp = await client.get("/api/v1/services")
+        assert resp.status_code == 200
+        services = resp.json()["items"]
+        assert len(services) == 1
+        assert services[0]["platform"] == "cloudflare"
 
-    # External services
-    resp = client.get("/api/v1/services")
-    assert resp.status_code == 200
-    services = resp.json()["items"]
-    assert len(services) == 1
-    assert services[0]["platform"] == "cloudflare"
-
-    # Dashboard HTML
-    resp = client.get("/")
-    assert resp.status_code == 200
-    assert "Acme Corp" in resp.text
+        # Dashboard HTML
+        resp = await client.get("/")
+        assert resp.status_code == 200
+        assert "Acme Corp" in resp.text
 
 
 @pytest.mark.asyncio
@@ -155,13 +161,13 @@ async def test_provider_failure_partial_data(integration_config, integration_db)
     app = FastAPI()
     app.state.db = integration_db
     app.include_router(api_router)
-    client = TestClient(app)
 
-    resp = client.get("/api/v1/servers")
-    data = resp.json()["items"]
-    # Should still have the static host
-    assert len(data) == 1
-    assert data[0]["hostname"] == "on-prem-1"
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.get("/api/v1/servers")
+        data = resp.json()["items"]
+        # Should still have the static host
+        assert len(data) == 1
+        assert data[0]["hostname"] == "on-prem-1"
 
 
 @pytest.mark.asyncio
@@ -178,35 +184,35 @@ async def test_new_server_appears_after_refresh(integration_config, integration_
     app = FastAPI()
     app.state.db = integration_db
     app.include_router(api_router)
-    client = TestClient(app)
 
-    resp = client.get("/api/v1/servers")
-    assert resp.json()["total"] == 2  # srv-1 + static on-prem-1
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.get("/api/v1/servers")
+        assert resp.json()["total"] == 2  # srv-1 + static on-prem-1
 
-    # Second cycle: two servers
-    customers = reconcile(
-        integration_config,
-        [
-            DiscoveredServer(hostname="srv-1", provider="hetzner_cloud", provider_name="acme-app", project="acme-app", status="running"),
-            DiscoveredServer(hostname="srv-2", provider="hetzner_cloud", provider_name="acme-app", project="acme-app", status="running"),
-        ],
-        [], [], {}, [],
-    )
-    await integration_db.store_customers(customers)
+        # Second cycle: two servers
+        customers = reconcile(
+            integration_config,
+            [
+                DiscoveredServer(hostname="srv-1", provider="hetzner_cloud", provider_name="acme-app", project="acme-app", status="running"),
+                DiscoveredServer(hostname="srv-2", provider="hetzner_cloud", provider_name="acme-app", project="acme-app", status="running"),
+            ],
+            [], [], {}, [],
+        )
+        await integration_db.store_customers(customers)
 
-    resp = client.get("/api/v1/servers")
-    assert resp.json()["total"] == 3  # srv-1 + srv-2 + on-prem-1
+        resp = await client.get("/api/v1/servers")
+        assert resp.json()["total"] == 3  # srv-1 + srv-2 + on-prem-1
 
 
 @pytest.mark.asyncio
-async def test_auth_cookie_flow(integration_db, tmp_path, monkeypatch):
+async def test_auth_cookie_flow(integration_db, monkeypatch):
     """Auth uses cookie sessions: login page, Bearer tokens, and session cookies."""
     monkeypatch.setenv("OVERVIEW_AUTH_PASSWORD", "secret123")
     await integration_db.store_customers([])
 
     from app.crypto import Crypto
 
-    crypto = Crypto(key_path=str(tmp_path / ".key"))
+    crypto = Crypto(key=Fernet.generate_key())
 
     # Build a test app with the same auth middleware
     test_app = FastAPI()
@@ -245,71 +251,70 @@ async def test_auth_cookie_flow(integration_db, tmp_path, monkeypatch):
     test_app.include_router(api_router)
     test_app.include_router(web_router)
 
-    client = TestClient(test_app, raise_server_exceptions=False)
+    async with AsyncClient(transport=ASGITransport(app=test_app), base_url="http://test") as client:
+        # API request without auth -> 401 JSON
+        resp = await client.get("/api/v1/customers")
+        assert resp.status_code == 401
 
-    # API request without auth -> 401 JSON
-    resp = client.get("/api/v1/customers")
-    assert resp.status_code == 401
+        # Wrong Bearer token -> 401
+        resp = await client.get("/api/v1/customers", headers={"Authorization": "Bearer wrongtoken"})
+        assert resp.status_code == 401
 
-    # Wrong Bearer token -> 401
-    resp = client.get("/api/v1/customers", headers={"Authorization": "Bearer wrongtoken"})
-    assert resp.status_code == 401
+        # Correct Bearer token -> 200
+        resp = await client.get("/api/v1/customers", headers={"Authorization": "Bearer secret123"})
+        assert resp.status_code == 200
 
-    # Correct Bearer token -> 200
-    resp = client.get("/api/v1/customers", headers={"Authorization": "Bearer secret123"})
-    assert resp.status_code == 200
+        # Health endpoint always public
+        resp = await client.get("/api/v1/health")
+        assert resp.status_code == 200
 
-    # Health endpoint always public
-    resp = client.get("/api/v1/health")
-    assert resp.status_code == 200
+        # Browser request without auth -> redirect to /login
+        resp = await client.get("/", headers={"Accept": "text/html"}, follow_redirects=False)
+        assert resp.status_code == 302
+        assert "/login" in resp.headers["location"]
 
-    # Browser request without auth -> redirect to /login
-    resp = client.get("/", headers={"Accept": "text/html"}, follow_redirects=False)
-    assert resp.status_code == 302
-    assert "/login" in resp.headers["location"]
+        # Login page is accessible
+        resp = await client.get("/login")
+        assert resp.status_code == 200
+        assert "password" in resp.text.lower()
 
-    # Login page is accessible
-    resp = client.get("/login")
-    assert resp.status_code == 200
-    assert "password" in resp.text.lower()
+        # Login with wrong password -> stays on login page with error (401)
+        resp = await client.post("/login", data={"password": "wrong"}, follow_redirects=False)
+        assert resp.status_code == 401
+        assert "Invalid password" in resp.text
 
-    # Login with wrong password -> stays on login page with error
-    resp = client.post("/login", data={"password": "wrong"}, follow_redirects=False)
-    assert resp.status_code == 200
-    assert "Invalid password" in resp.text
+        # Login with correct password -> sets cookie, redirects to /
+        resp = await client.post("/login", data={"password": "secret123"}, follow_redirects=False)
+        assert resp.status_code == 302
+        assert resp.headers["location"] == "/"
+        assert "session" in resp.cookies
 
-    # Login with correct password -> sets cookie, redirects to /
-    resp = client.post("/login", data={"password": "secret123"}, follow_redirects=False)
-    assert resp.status_code == 302
-    assert resp.headers["location"] == "/"
-    assert "session" in resp.cookies
+        # Subsequent request with session cookie -> 200
+        session_cookie = resp.cookies["session"]
+        resp = await client.get("/", headers={"Accept": "text/html"}, cookies={"session": session_cookie})
+        assert resp.status_code == 200
 
-    # Subsequent request with session cookie -> 200
-    session_cookie = resp.cookies["session"]
-    resp = client.get("/", headers={"Accept": "text/html"}, cookies={"session": session_cookie})
-    assert resp.status_code == 200
+        # Logout -> clears cookie, redirects to /login
+        resp = await client.post("/logout", follow_redirects=False, cookies={"session": session_cookie})
+        assert resp.status_code == 302
+        assert "/login" in resp.headers["location"]
 
-    # Logout -> clears cookie, redirects to /login
-    resp = client.post("/logout", follow_redirects=False, cookies={"session": session_cookie})
-    assert resp.status_code == 302
-    assert "/login" in resp.headers["location"]
-
-    # HTMX request without auth -> 401 with HX-Redirect
-    resp = client.get("/", headers={"HX-Request": "true"})
-    assert resp.status_code == 401
-    assert resp.headers.get("HX-Redirect") == "/login"
+        # HTMX request without auth -> 401 with HX-Redirect
+        resp = await client.get("/", headers={"HX-Request": "true"})
+        assert resp.status_code == 401
+        assert resp.headers.get("HX-Redirect") == "/login"
 
     monkeypatch.delenv("OVERVIEW_AUTH_PASSWORD")
 
 
 @pytest.mark.asyncio
-async def test_auth_edge_cases(integration_db, tmp_path, monkeypatch):
+async def test_auth_edge_cases(integration_db, monkeypatch):
     """Test auth bypass edge cases: empty bearer, malformed headers, bad session."""
     monkeypatch.setenv("OVERVIEW_AUTH_PASSWORD", "secret123")
     await integration_db.store_customers([])
 
     from app.crypto import Crypto
-    crypto = Crypto(key_path=str(tmp_path / ".key"))
+    crypto = Crypto(key=Fernet.generate_key())
 
     test_app = FastAPI()
     test_app.state.db = integration_db
@@ -339,28 +344,28 @@ async def test_auth_edge_cases(integration_db, tmp_path, monkeypatch):
         return _JSONResponse({"detail": "Authentication required"}, status_code=401)
 
     test_app.include_router(api_router)
-    client = TestClient(test_app, raise_server_exceptions=False)
 
-    # Empty Bearer token -> 401
-    resp = client.get("/api/v1/customers", headers={"Authorization": "Bearer "})
-    assert resp.status_code == 401
+    async with AsyncClient(transport=ASGITransport(app=test_app), base_url="http://test") as client:
+        # Empty Bearer token -> 401
+        resp = await client.get("/api/v1/customers", headers={"Authorization": "Bearer "})
+        assert resp.status_code == 401
 
-    # Bearer with only spaces -> 401
-    resp = client.get("/api/v1/customers", headers={"Authorization": "Bearer   "})
-    assert resp.status_code == 401
+        # Bearer with only spaces -> 401
+        resp = await client.get("/api/v1/customers", headers={"Authorization": "Bearer   "})
+        assert resp.status_code == 401
 
-    # Malformed auth header (no Bearer prefix) -> 401
-    resp = client.get("/api/v1/customers", headers={"Authorization": "Basic dXNlcjpwYXNz"})
-    assert resp.status_code == 401
+        # Malformed auth header (no Bearer prefix) -> 401
+        resp = await client.get("/api/v1/customers", headers={"Authorization": "Basic dXNlcjpwYXNz"})
+        assert resp.status_code == 401
 
-    # Invalid session cookie -> 401
-    resp = client.get("/api/v1/customers", cookies={"session": "not-a-valid-encrypted-token"})
-    assert resp.status_code == 401
+        # Invalid session cookie -> 401
+        resp = await client.get("/api/v1/customers", cookies={"session": "not-a-valid-encrypted-token"})
+        assert resp.status_code == 401
 
-    # Session cookie from a different key -> 401
-    other_crypto = Crypto(key_path=str(tmp_path / ".other_key"))
-    bad_token = other_crypto.create_session_token()
-    resp = client.get("/api/v1/customers", cookies={"session": bad_token})
-    assert resp.status_code == 401
+        # Session cookie from a different key -> 401
+        other_crypto = Crypto(key=Fernet.generate_key())
+        bad_token = other_crypto.create_session_token()
+        resp = await client.get("/api/v1/customers", cookies={"session": bad_token})
+        assert resp.status_code == 401
 
     monkeypatch.delenv("OVERVIEW_AUTH_PASSWORD")

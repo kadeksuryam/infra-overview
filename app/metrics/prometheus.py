@@ -78,9 +78,9 @@ class PrometheusClient:
                             query_results[qname] = data.get("data", {}).get("result", [])
                         else:
                             logger.warning("Prometheus query %s failed: %s", qname, data.get("error"))
-                    except Exception:
+                    except (httpx.HTTPError, ValueError):
                         logger.warning("Prometheus query %s failed", qname, exc_info=True)
-        except Exception:
+        except (httpx.HTTPError, ValueError):
             logger.warning("Prometheus unreachable at %s", self.config.url, exc_info=True)
             return {}
 
@@ -304,6 +304,9 @@ class PrometheusClient:
             "ram_peak_7d": 'max by(instance) (max_over_time(('
                            '(1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) * 100'
                            ')[7d:5m]))',
+            # Data availability: compare sample counts over 7d vs 30d to estimate actual days
+            "samples_7d": 'count_over_time(up[7d])',
+            "samples_30d": 'count_over_time(up[30d])',
         }
 
         data_by_host: dict[str, dict[str, float]] = {}
@@ -331,14 +334,22 @@ class PrometheusClient:
                                     if value != value or value == float("inf") or value == float("-inf"):
                                         continue
                                     data_by_host.setdefault(hostname, {})[qname] = round(value, 1)
-                    except Exception:
+                    except (httpx.HTTPError, ValueError):
                         logger.warning("Historical query %s failed", qname, exc_info=True)
-        except Exception:
+        except (httpx.HTTPError, ValueError):
             logger.warning("Prometheus unreachable for utilization queries", exc_info=True)
             return {}
 
         result: dict[str, UtilizationSummary] = {}
         for hostname, data in data_by_host.items():
+            # Estimate actual data availability from sample counts
+            # Ratio of 30d/7d sample counts tells us how many 7-day spans of data exist
+            data_days: int | None = None
+            s7 = data.get("samples_7d")
+            s30 = data.get("samples_30d")
+            if s7 and s30 and s7 > 0:
+                data_days = min(30, max(1, int(7 * s30 / s7)))
+
             result[hostname] = UtilizationSummary(
                 cpu_avg_7d=data.get("cpu_avg_7d"),
                 cpu_avg_30d=data.get("cpu_avg_30d"),
@@ -346,6 +357,7 @@ class PrometheusClient:
                 ram_avg_7d=data.get("ram_avg_7d"),
                 ram_avg_30d=data.get("ram_avg_30d"),
                 ram_peak_7d=data.get("ram_peak_7d"),
+                data_available_days=data_days,
             )
         return result
 
@@ -428,9 +440,9 @@ class PrometheusClient:
                             if values:
                                 data_by_host.setdefault(hostname, {})[metric_name] = values
 
-                    except Exception:
+                    except (httpx.HTTPError, ValueError):
                         logger.warning("Trend query %s failed", metric_name, exc_info=True)
-        except Exception:
+        except (httpx.HTTPError, ValueError):
             logger.warning("Prometheus unreachable for trend queries", exc_info=True)
             return {}
 

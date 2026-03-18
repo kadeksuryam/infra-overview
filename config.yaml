@@ -1,8 +1,0 @@
-infra_repo:
-  url: git@gitlab.com:itbau/infrastructure.git
-  branch: main
-  hostcfg_path: hostcfg
-  peers_path: hostcfg/wg-hub/peers.yml
-
-poll_interval_seconds: 300
-database_path: /app/data/overview.db
