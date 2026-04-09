@@ -4,12 +4,25 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { api, ApiError } from "@/api/client";
 
+/**
+ * Validate the ?next= redirect target so an attacker can't trick a user
+ * into landing on an external URL via a crafted login link. Only
+ * in-app paths starting with a single `/` (and not `//` or `/\`) are
+ * allowed; everything else falls back to `/`.
+ */
+function _safeNext(raw: string | null): string {
+  if (!raw) return "/";
+  if (raw[0] !== "/") return "/";
+  if (raw.startsWith("//") || raw.startsWith("/\\")) return "/";
+  return raw;
+}
+
 export function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const next = params.get("next") || "/";
+  const next = _safeNext(params.get("next"));
 
   const login = useMutation({
     mutationFn: (pw: string) =>

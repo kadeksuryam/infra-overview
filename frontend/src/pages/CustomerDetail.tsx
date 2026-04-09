@@ -31,10 +31,11 @@ export function CustomerDetailPage() {
         / {c.name}
       </nav>
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
         <Stat label="Projects" value={c.projects.length} />
         <Stat label="Servers" value={stats.servers} />
         <Stat label="Running" value={stats.running} accent />
+        <Stat label="Down" value={stats.down} />
         <Stat label="Monthly Cost" value={formatCost(c.total_cost_monthly_eur)} />
       </div>
 
@@ -84,6 +85,24 @@ export function CustomerDetailPage() {
             </div>
           ) : (
             <div className="px-4 py-6 text-sm text-muted">No servers in this project.</div>
+          )}
+          {p.resources.length > 0 && (
+            <div className="border-t border-border px-4 py-3">
+              <div className="text-xs uppercase text-muted mb-2">Resources</div>
+              <ul className="text-sm space-y-1">
+                {p.resources.map((r) => (
+                  <li key={`${r.type}:${r.name}`} className="flex justify-between">
+                    <span>
+                      <span className="text-muted">{r.type}</span> · {r.name}
+                      {r.provider ? (
+                        <span className="text-muted"> · {r.provider}</span>
+                      ) : null}
+                    </span>
+                    <span className="text-muted">{formatCost(r.cost_monthly_eur)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
           {p.external_services.length > 0 && (
             <div className="border-t border-border px-4 py-3">

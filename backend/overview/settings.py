@@ -18,8 +18,34 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # ---------------------------------------------------------------------------
 # Core Django settings
 # ---------------------------------------------------------------------------
-SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY") or secrets.token_urlsafe(48)
 DEBUG = os.environ.get("DJANGO_DEBUG", "false").lower() in ("1", "true", "yes")
+
+
+def _is_serving_requests() -> bool:
+    """True when we're actually handling HTTP requests (runserver, gunicorn,
+    uvicorn). Management commands like `migrate` and `shell` return False
+    so they don't fail on missing SECRET_KEY."""
+    # sys.argv[0] is the full path to the entry-point script for
+    # gunicorn/uvicorn, so check for substring match on the basename.
+    entry = os.path.basename(sys.argv[0]) if sys.argv else ""
+    if "gunicorn" in entry or "uvicorn" in entry:
+        return True
+    return "runserver" in sys.argv
+
+
+# SECRET_KEY must be stable across container restarts and across replicas —
+# otherwise CSRF tokens and signed cookies issued by one process break on
+# the next. In production we require it explicitly; for management commands
+# and tests we fall back to a process-random value.
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
+if not SECRET_KEY:
+    if not DEBUG and _is_serving_requests():
+        sys.stderr.write(
+            "DJANGO_SECRET_KEY must be set in production. "
+            "Generate one with: python -c 'import secrets; print(secrets.token_urlsafe(64))'\n"
+        )
+        sys.exit(1)
+    SECRET_KEY = secrets.token_urlsafe(48)
 ALLOWED_HOSTS = [
     h.strip()
     for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "*").split(",")

@@ -1,23 +1,66 @@
 /** Top-level shell — header with logo, nav, sync, theme toggle, logout. */
 import { useMutation } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
 
 import { api } from "@/api/client";
 import { useHealth, useRefresh, useSyncStatus } from "@/api/queries";
+import { useToast } from "@/components/Toast";
 import { freshnessLabel } from "@/lib/format";
 import { useTheme } from "@/hooks/useTheme";
 
 export function Layout() {
   const navigate = useNavigate();
   const theme = useTheme();
+  const toast = useToast();
   const health = useHealth();
-  const sync = useSyncStatus({ refetchInterval: health.data?.scheduler_running ? 3000 : false });
   const refresh = useRefresh();
+
+  // Local "polling active" flag so the button UI reacts immediately on click,
+  // without waiting up to 30s for the next useHealth refetch to pick up
+  // scheduler_running=true. Cleared when sync-status says syncing=false.
+  const [pollingUntil, setPollingUntil] = useState<number | null>(null);
+  const isPolling = pollingUntil !== null && Date.now() < pollingUntil;
+
+  const sync = useSyncStatus({
+    refetchInterval: isPolling || health.data?.scheduler_running ? 3000 : false,
+  });
+
+  // Stop polling once the server confirms syncing=false AND we've seen at
+  // least one poll after click (otherwise we'd stop on the very first poll
+  // before the background thread has started).
+  const lastUpdatedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isPolling) return;
+    if (sync.data && sync.data.syncing === false) {
+      const now = sync.data.last_updated;
+      if (lastUpdatedRef.current === null) {
+        lastUpdatedRef.current = now ?? "";
+        return;
+      }
+      if (now !== lastUpdatedRef.current) {
+        setPollingUntil(null);
+        lastUpdatedRef.current = null;
+        toast.success("Sync finished");
+      }
+    }
+  }, [sync.data, isPolling, toast]);
+
+  // Hard timeout so polling can't get stuck.
+  useEffect(() => {
+    if (pollingUntil === null) return;
+    const remaining = pollingUntil - Date.now();
+    if (remaining <= 0) return;
+    const t = setTimeout(() => setPollingUntil(null), remaining);
+    return () => clearTimeout(t);
+  }, [pollingUntil]);
 
   const logout = useMutation({
     mutationFn: () => api.post<void>("/logout"),
     onSuccess: () => navigate("/login", { replace: true }),
   });
+
+  const showSyncing = sync.data?.syncing || isPolling;
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -49,12 +92,24 @@ export function Layout() {
               {freshnessLabel(health.data?.last_updated)}
             </span>
             <button
-              onClick={() => refresh.mutate()}
-              disabled={refresh.isPending || sync.data?.syncing}
+              onClick={() => {
+                lastUpdatedRef.current = sync.data?.last_updated ?? null;
+                // 120s hard cap on polling — a full cycle should never take
+                // longer than the scheduler's 60s-per-connector timeout.
+                setPollingUntil(Date.now() + 120_000);
+                refresh.mutate(undefined, {
+                  onSuccess: () => toast.success("Refresh triggered"),
+                  onError: () => {
+                    setPollingUntil(null);
+                    toast.error("Refresh failed");
+                  },
+                });
+              }}
+              disabled={refresh.isPending || showSyncing}
               className="rounded border border-border px-2 py-1 hover:bg-surface disabled:opacity-50"
               title="Trigger a sync now"
             >
-              {sync.data?.syncing ? "Syncing…" : "Sync"}
+              {showSyncing ? "Syncing…" : "Sync"}
             </button>
             <button
               onClick={theme.toggle}

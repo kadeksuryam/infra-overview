@@ -34,6 +34,15 @@ export function DashboardPage() {
     );
   }, [customers.data, filter]);
 
+  const serversByProvider = useMemo(() => {
+    const items = servers.data?.items ?? [];
+    const out: Record<string, typeof items> = {};
+    for (const s of items) {
+      (out[s.provider] ??= []).push(s);
+    }
+    return out;
+  }, [servers.data]);
+
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -68,6 +77,14 @@ export function DashboardPage() {
           placeholder="Filter…"
           className="ml-auto rounded border border-border bg-bg px-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-accent"
         />
+        <a
+          href="/api/v1/servers/export"
+          download="servers.csv"
+          className="rounded border border-border px-3 py-1.5 text-sm hover:bg-surface"
+          title="Download all servers as CSV"
+        >
+          Export CSV
+        </a>
       </div>
 
       {customers.isLoading ? (
@@ -104,25 +121,73 @@ export function DashboardPage() {
           ))}
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-border bg-surface">
-          <table className="w-full text-sm">
-            <thead className="bg-bg text-muted">
-              <tr>
-                <th className="px-3 py-2 text-left">Provider</th>
-                <th className="px-3 py-2 text-right">Servers</th>
-                <th className="px-3 py-2 text-right">Resources</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(providers.data ?? []).map((p) => (
-                <tr key={p.provider} className="border-t border-border">
-                  <td className="px-3 py-2">{p.provider}</td>
-                  <td className="px-3 py-2 text-right">{p.server_count}</td>
-                  <td className="px-3 py-2 text-right">{p.resource_count}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="space-y-4">
+          {(providers.data ?? []).map((p) => {
+            const hosts = serversByProvider[p.provider] ?? [];
+            return (
+              <section
+                key={p.provider}
+                className="rounded-lg border border-border bg-surface"
+              >
+                <div className="flex items-center justify-between border-b border-border px-4 py-3">
+                  <h2 className="font-semibold">{p.provider}</h2>
+                  <span className="text-sm text-muted">
+                    {p.server_count} servers · {p.resource_count} resources
+                  </span>
+                </div>
+                {hosts.length > 0 ? (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead className="text-muted bg-bg">
+                        <tr>
+                          <th className="px-3 py-2 text-left">Hostname</th>
+                          <th className="px-3 py-2 text-left">Customer</th>
+                          <th className="px-3 py-2 text-left">Status</th>
+                          <th className="px-3 py-2 text-left">Type</th>
+                          <th className="px-3 py-2 text-right">Cost</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {hosts.map((s) => (
+                          <tr key={s.hostname} className="border-t border-border">
+                            <td className="px-3 py-2">
+                              <Link
+                                to={`/server/${s.hostname}`}
+                                className="text-text hover:text-accent"
+                              >
+                                {s.hostname}
+                              </Link>
+                            </td>
+                            <td className="px-3 py-2 text-muted">{s.customer}</td>
+                            <td className="px-3 py-2">
+                              <StatusDot status={s.status} />
+                            </td>
+                            <td className="px-3 py-2 text-muted">
+                              {s.server_type ?? "—"}
+                            </td>
+                            <td className="px-3 py-2 text-right">
+                              {formatCost(s.cost_monthly_eur)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div className="px-4 py-6 text-sm text-muted">
+                    {p.resource_count > 0
+                      ? `${p.resource_count} resource(s), no servers`
+                      : "No servers under this provider"}
+                  </div>
+                )}
+              </section>
+            );
+          })}
+          {(providers.data ?? []).length === 0 && (
+            <div className="rounded-lg border border-border bg-surface px-4 py-6 text-sm text-muted">
+              No providers configured yet.
+            </div>
+          )}
         </div>
       )}
 
