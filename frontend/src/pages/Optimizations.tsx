@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 
-import { useOptimizations } from "@/api/queries";
+import { useOptimizations, useTrends } from "@/api/queries";
 import { formatCost } from "@/lib/format";
 
 const FILTERS = [
@@ -14,8 +14,13 @@ const FILTERS = [
 export function OptimizationsPage() {
   const [filter, setFilter] = useState<string>("");
   const opts = useOptimizations(filter ? { type: filter } : {});
+  // Legacy optimizations.html surfaced capacity-warning trends alongside
+  // the cost suggestions — otherwise rising-usage hosts are invisible.
+  const capacityWarnings = useTrends(undefined, true);
 
   const items = opts.data?.items ?? [];
+  const warnings = capacityWarnings.data?.items ?? [];
+
   const totalSavings = items
     .filter((s) => s.savings_monthly && s.savings_monthly > 0)
     .reduce((acc, s) => acc + (s.savings_monthly ?? 0), 0);
@@ -25,6 +30,7 @@ export function OptimizationsPage() {
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <Stat label="Suggestions" value={items.length} />
         <Stat label="Potential savings" value={formatCost(totalSavings)} accent />
+        <Stat label="Capacity warnings" value={warnings.length} />
       </div>
 
       <div className="flex gap-2">
@@ -87,6 +93,54 @@ export function OptimizationsPage() {
           <div className="text-muted text-sm">No optimization suggestions.</div>
         )}
       </div>
+
+      {warnings.length > 0 && (
+        <section className="rounded-lg border border-yellow/40 bg-yellow/5 p-4">
+          <h2 className="font-semibold text-yellow mb-3">
+            Capacity warnings ({warnings.length})
+          </h2>
+          <p className="text-sm text-muted mb-3">
+            Servers whose 12-week CPU or RAM forecast crosses the capacity
+            threshold (90%).
+          </p>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="text-muted">
+                <tr>
+                  <th className="text-left py-1">Hostname</th>
+                  <th className="text-left py-1">Metric</th>
+                  <th className="text-right py-1">Now</th>
+                  <th className="text-right py-1">+4w</th>
+                  <th className="text-right py-1">+12w</th>
+                  <th className="text-right py-1">R²</th>
+                </tr>
+              </thead>
+              <tbody>
+                {warnings.map((t, i) => (
+                  <tr
+                    key={`${t.hostname}:${t.metric}:${i}`}
+                    className="border-t border-border"
+                  >
+                    <td className="py-1">
+                      <Link
+                        to={`/server/${t.hostname}`}
+                        className="text-text hover:text-accent"
+                      >
+                        {t.hostname}
+                      </Link>
+                    </td>
+                    <td className="py-1">{t.metric}</td>
+                    <td className="text-right py-1">{t.current_value}%</td>
+                    <td className="text-right py-1">{t.predicted_4w}%</td>
+                    <td className="text-right py-1">{t.predicted_12w}%</td>
+                    <td className="text-right py-1">{t.r_squared.toFixed(2)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
     </div>
   );
 }
