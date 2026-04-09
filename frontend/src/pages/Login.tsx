@@ -1,0 +1,64 @@
+import { useMutation } from "@tanstack/react-query";
+import { useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+
+import { api, ApiError } from "@/api/client";
+
+export function LoginPage() {
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const next = params.get("next") || "/";
+
+  const login = useMutation({
+    mutationFn: (pw: string) =>
+      api.post<{ ok: boolean; csrfToken: string }>("/login", { password: pw }),
+    onSuccess: () => {
+      setError(null);
+      navigate(next, { replace: true });
+    },
+    onError: (e: unknown) => {
+      const msg = e instanceof ApiError ? e.message : "Login failed";
+      setError(msg);
+    },
+  });
+
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-bg p-4">
+      <div className="w-full max-w-sm rounded-lg border border-border bg-surface p-6 shadow-lg">
+        <h1 className="text-xl font-semibold text-text mb-4">⬡ Infrastructure Overview</h1>
+        <p className="text-sm text-muted mb-4">Sign in with the dashboard password.</p>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            login.mutate(password);
+          }}
+          className="space-y-3"
+        >
+          <input
+            type="password"
+            autoFocus
+            required
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Password"
+            className="w-full rounded border border-border bg-bg px-3 py-2 text-text focus:outline-none focus:ring-2 focus:ring-accent"
+          />
+          {error && (
+            <div className="rounded border border-red bg-red/10 px-3 py-2 text-sm text-red">
+              {error}
+            </div>
+          )}
+          <button
+            type="submit"
+            disabled={login.isPending}
+            className="w-full rounded bg-accent px-3 py-2 text-white font-medium hover:opacity-90 disabled:opacity-50"
+          >
+            {login.isPending ? "Signing in…" : "Sign in"}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}
