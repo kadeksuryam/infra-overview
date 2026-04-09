@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.pyc
+dev.sqlite3
+staticfiles/
+static/spa/
+.pytest_cache/
