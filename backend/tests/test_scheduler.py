@@ -17,6 +17,9 @@ pytestmark = pytest.mark.django_db
 
 
 def test_run_cycle_empty_db_succeeds():
+    # Order-independent: clear any rows leaked by background-thread cycles
+    # spawned from prior tests' admin-mutation triggers.
+    inv_repo.CollectionRun.objects.all().delete()
     cycle_module.run_cycle()
     runs = inv_repo.CollectionRun.objects.all()
     assert runs.count() == 1

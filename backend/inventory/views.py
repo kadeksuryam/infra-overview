@@ -28,6 +28,7 @@ from rest_framework.response import Response
 
 from admin_panel import repositories as admin_repo
 from analytics import repositories as analytics_repo
+from core.crypto import get_crypto
 from core.helpers import find_customer, find_server, flatten_servers_with_context
 from core.pagination import paginate
 from inventory import repositories as inv_repo
@@ -188,12 +189,70 @@ def list_servers(request: Request) -> Response:
 
 @api_view(["GET"])
 def get_server(request: Request, hostname: str) -> Response:
+    """Server detail — same shape as legacy `app/web/routes.py:server_detail`,
+    just expressed as JSON. Loads cached optimization, utilization, trends,
+    uptime data, recent incidents, and the customer's Grafana deep-link.
+    """
+    from datetime import datetime as _dt
+
+    from analytics import repositories as analytics_repo
+    from health import repositories as health_repo
+
     customers = _cached_customers()
     s, c, p = find_server(customers, hostname)
     if not s or not c:
         return Response({"detail": "Server not found"}, status=404)
+
+    crypto = get_crypto()
+
+    # Cached analytics
+    optimization = None
+    cached_opts = analytics_repo.load_optimizations(hostname=hostname)
+    if cached_opts:
+        optimization = cached_opts[0].model_dump(mode="json")
+
+    util_map = analytics_repo.load_utilization(hostname=hostname)
+    util = util_map.get(hostname)
+    utilization = util.model_dump(mode="json") if util else None
+
+    trends = [t.model_dump(mode="json") for t in analytics_repo.load_trends(hostname=hostname)]
+    trends_updated_at = analytics_repo.get_trends_updated_at(hostname=hostname)
+
+    # Health data (uptime cache + recent incidents)
+    uptime_data = health_repo.load_uptime_cache(hostname)
+    recent_incidents = health_repo.get_recent_incidents(hostname, limit=5)
+
+    # Grafana deep-link from the customer's connector config
+    grafana_url = None
+    grafana_dashboard_uid = "node-exporter"
+    try:
+        from admin_panel import repositories as admin_repo
+
+        cmap = admin_repo.load_customer_connectors_map(crypto)
+        ccfg = cmap.get(c.slug)
+        if ccfg and ccfg.grafana.url:
+            grafana_url = ccfg.grafana.url
+            grafana_dashboard_uid = ccfg.grafana.dashboard_uid
+    except Exception:  # noqa: BLE001 — Grafana link is optional, never block detail
+        logger.debug("Failed to load Grafana config for %s", c.slug, exc_info=True)
+
     return Response(
-        {"customer": c.slug, "project": p.name, **s.model_dump(mode="json")}
+        {
+            "customer": c.slug,
+            "project": p.name,
+            **s.model_dump(mode="json"),
+            # Extra fields for the detail page
+            "optimization": optimization,
+            "utilization": utilization,
+            "trends": trends,
+            "trends_updated_at": trends_updated_at.isoformat()
+            if isinstance(trends_updated_at, _dt)
+            else trends_updated_at,
+            "uptime_data": uptime_data,
+            "recent_incidents": recent_incidents,
+            "grafana_url": grafana_url,
+            "grafana_dashboard_uid": grafana_dashboard_uid,
+        }
     )
 
 

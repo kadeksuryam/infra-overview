@@ -13,33 +13,73 @@ Multi-provider infrastructure dashboard. Discovers servers from Hetzner Cloud, H
 - **Admin UI** — manage providers, customers, probe targets, cost overrides, external services
 - **Optimization suggestions** — right-sizing recommendations based on utilization trends
 
-## Quick Start
+## Tech stack
+
+- **Backend**: Django 5.1 + Django REST Framework, sync `httpx.Client` for providers/connectors, Postgres via psycopg 3, Fernet at-rest encryption.
+- **Frontend**: Vite + React 18 + TypeScript + Tailwind CSS + TanStack Query + React Router.
+- **Scheduler**: a `manage.py run_scheduler` management command driven by a sleep loop in a sidecar container; uses a Postgres advisory lock so multi-replica deployments don't double-collect.
+- **Auth**: Django session cookie + CSRF for the SPA, plus a bearer-token mode (`Authorization: Bearer $OVERVIEW_AUTH_PASSWORD`) for API clients and Prometheus.
+
+## Quick start (Docker)
 
 ```bash
 cp .env.example .env
 # Edit .env — set DATABASE_URL, OVERVIEW_AUTH_PASSWORD, ENCRYPTION_KEY
-docker-compose up -d
+docker compose up --build -d
 # Dashboard: http://localhost:8080
 ```
 
-## Local Development
+The compose stack runs three services:
+
+| Service | Description |
+|---|---|
+| `db` | PostgreSQL 16 |
+| `backend` | Gunicorn serving Django + the built React SPA on port 8080 |
+| `scheduler` | Same image, runs `manage.py run_scheduler` in a `POLL_INTERVAL_SECONDS` sleep loop |
+
+## Local development
+
+### Backend
 
 ```bash
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-# Requires PostgreSQL running
-DATABASE_URL=postgresql://overview:overview@localhost:5432/overview python run_local.py
+cd backend
+python3.12 -m venv .venv
+.venv/bin/pip install 'django>=5.1,<5.2' 'djangorestframework>=3.15' \
+    'psycopg[binary]>=3.2' 'httpx>=0.27' 'cryptography>=43' 'pyyaml>=6.0' \
+    'python-dateutil>=2.9' 'pydantic>=2.7' 'gunicorn>=22' \
+    pytest pytest-django respx
+
+DATABASE_URL='postgresql://overview:overview@127.0.0.1:5441/overview' \
+OVERVIEW_AUTH_PASSWORD='dev-password' \
+.venv/bin/python manage.py migrate
+
+DATABASE_URL='postgresql://overview:overview@127.0.0.1:5441/overview' \
+OVERVIEW_AUTH_PASSWORD='dev-password' \
+.venv/bin/python manage.py runserver 0.0.0.0:8000
+
+# Run tests (200+, all green)
+DATABASE_URL='postgresql://overview:overview@127.0.0.1:5441/overview' \
+.venv/bin/python -m pytest
+
+# Trigger a one-shot collection cycle
+DATABASE_URL='postgresql://overview:overview@127.0.0.1:5441/overview' \
+OVERVIEW_AUTH_PASSWORD='dev-password' \
+.venv/bin/python manage.py run_scheduler
 ```
 
-## Running Tests
+### Frontend
 
 ```bash
-pip install pytest pytest-asyncio respx
-# Without PostgreSQL (unit tests only):
-python -m pytest tests/ -v
-# With PostgreSQL (full suite):
-TEST_DATABASE_URL=postgresql://overview:overview@localhost:5432/overview_test python -m pytest tests/ -v
+cd frontend
+npm install
+npm run dev          # http://localhost:5173 (proxies /api -> :8000)
+npm test             # vitest
+npm run build        # writes dist/, served by Django in production
 ```
+
+The Vite dev server proxies `/api`, `/login`, `/logout` to Django on `:8000`,
+so the browser sees same-origin → Django session cookies + CSRF work without
+CORS gymnastics.
 
 ## Configuration
 
@@ -49,13 +89,19 @@ All configuration is via environment variables (see `.env.example`):
 |----------|----------|-------------|
 | `DATABASE_URL` | Yes | PostgreSQL connection string |
 | `OVERVIEW_AUTH_PASSWORD` | Yes (prod) | Dashboard login password |
-| `ENCRYPTION_KEY` | Yes (prod) | Fernet key for encrypting API keys at rest |
+| `ENCRYPTION_KEY` | Yes (prod) | Fernet key (or comma-separated list for rotation) for encrypting API keys at rest |
 | `POLL_INTERVAL_SECONDS` | No | Sync interval (default: 300s) |
 | `INFRA_REPO_URL` | No | Git repo for hostcfg/WireGuard peer discovery |
+| `LOG_LEVEL` | No | INFO (default), DEBUG, WARNING, ERROR |
+| `LOG_FORMAT` | No | text (default) or json |
+| `LOGIN_RATE_LIMIT` | No | Login attempts per minute per IP (default: 5) |
+| `API_RATE_LIMIT` | No | API requests per minute per IP (default: 60) |
+| `ADMIN_RATE_LIMIT` | No | Admin requests per minute per IP (default: 30) |
 
-Providers, customers, and probe targets are managed through the admin UI at `/admin/settings`.
+Providers, customers, probe targets, static hosts, external services, and
+cost overrides are all managed through the admin UI at `/settings`.
 
-## Health Monitoring Architecture
+## Health monitoring architecture
 
 ```
 Admin UI (probe targets)
@@ -70,25 +116,39 @@ ProbeCollector (reads from Prometheus)
     ↓
 HealthTracker (history, uptime %, incidents)
     ↓
-Dashboard (server page: health checks, uptime, incidents)
+Dashboard server detail page
 ```
 
-## Project Structure
+## Project structure
 
 ```
-app/
-├── admin/          Admin UI routes (providers, customers, cost overrides)
-├── api/            REST API + probe targets endpoint
-├── connectors/     ProbeCollector, Uptime Kuma
-├── db/             PostgreSQL async layer (mixins for each domain)
-├── health/         HealthTracker (incidents, uptime)
-├── metrics/        Prometheus client
-├── providers/      Hetzner Cloud, Hetzner Robot, Cloudflare
-├── web/            Dashboard routes + Jinja2 templates
-├── scheduler.py    Background collection loop
-└── reconciler.py   Merges provider data into customer hierarchy
+backend/                       Django + DRF backend
+├── manage.py
+├── overview/                  Django project package (settings, urls, wsgi/asgi)
+├── core/                      crypto, auth, pagination, throttling, middleware, helpers
+├── inventory/                 Customer/Server/Resource models, repositories, DRF views
+├── admin_panel/               Admin DB models + DRF CRUD endpoints
+├── providers/                 Hetzner Cloud, Hetzner Robot, Cloudflare (sync httpx)
+├── connectors/                Prometheus, Uptime Kuma, healthcheck, hostcfg, blackbox probe
+├── scheduler/                 run_scheduler mgmt command + cycle runner + probe-targets endpoint
+├── health/                    HealthTracker + repositories
+├── analytics/                 forecaster, optimizer, cached repositories
+└── tests/                     pytest-django (200+ tests against real Postgres)
+
+frontend/                      Vite + React + TypeScript SPA
+├── index.html
+├── vite.config.ts             dev proxy to Django on :8000
+├── src/
+│   ├── App.tsx, main.tsx, router
+│   ├── api/                   fetch client + TanStack Query hooks + DTO types
+│   ├── components/            Layout, Gauge, StatusDot, …
+│   ├── hooks/                 useAuth, useTheme
+│   ├── pages/                 Dashboard, CustomerDetail, ServerDetail, Optimizations,
+│   │                          Login, NotFound, settings/{Customers,Providers,Misc}
+│   └── lib/                   format helpers
+└── tests/                     vitest
+
+scripts/api_parity.sh          Optional jq diff against an older deployment
+docker-compose.yml             db + backend + scheduler
+Dockerfile                     Multi-stage: node:20 builds dist/ → python:3.12 serves
 ```
-
-## Tech Stack
-
-FastAPI, asyncpg (PostgreSQL), Jinja2, HTMX, httpx, Pydantic

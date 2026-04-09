@@ -44,7 +44,6 @@ from core.dtos import (
     HostConfig,
 )
 from core.helpers import flatten_servers
-from health import repositories as health_repo
 from inventory import repositories as inv_repo
 from inventory.reconciler import reconcile
 from providers import create_provider
@@ -436,14 +435,9 @@ def _cache_analytics(customers, customer_connectors, providers) -> None:
 
 
 def _record_health(customers, connector_results: list[ConnectorResult]) -> None:
-    """Record health checks per-host and let the tracker logic open/close
-    incidents on status transitions.
-
-    The legacy HealthTracker is replaced by a thin inline implementation
-    using `health.repositories` directly — same semantics: insert checks,
-    detect status transitions, open/close incidents, prune old data.
-    """
-    from datetime import datetime, timezone
+    """Record health checks via HealthTracker — handles transitions,
+    incident open/close, uptime cache refresh, and history pruning."""
+    from health.tracker import HealthTracker
 
     host_to_customer: dict[str, str] = {}
     for c in customers:
@@ -451,69 +445,24 @@ def _record_health(customers, connector_results: list[ConnectorResult]) -> None:
             for s in p.servers:
                 host_to_customer[s.hostname] = c.slug
 
+    tracker = HealthTracker()
     for result in connector_results:
         if not result.health_checks:
             continue
         customer_slug = host_to_customer.get(result.hostname, "unknown")
-
-        check_dicts: list[dict] = []
-        for hs in result.health_checks:
-            check_dicts.append(
-                {
-                    "hostname": result.hostname,
-                    "check_name": hs.name,
-                    "check_type": hs.check_type or "http",
-                    "status": hs.status,
-                    "response_time_ms": hs.response_time_ms,
-                    "checked_at": hs.last_check or datetime.now(timezone.utc),
-                }
-            )
-
         try:
-            health_repo.insert_health_checks(customer_slug, check_dicts)
+            tracker.record_and_track(
+                customer_slug, result.hostname, result.health_checks
+            )
         except Exception:  # noqa: BLE001
             logger.warning(
                 "Failed to record health history for %s",
                 result.hostname,
                 exc_info=True,
             )
-            continue
-
-        # Incident transitions
-        for hs in result.health_checks:
-            try:
-                last = health_repo.get_last_status_before(
-                    result.hostname, hs.name, hs.last_check or datetime.now(timezone.utc)
-                )
-                open_incident = health_repo.get_open_incident_for_check(
-                    result.hostname, hs.name
-                )
-                now = hs.last_check or datetime.now(timezone.utc)
-
-                if hs.status != "up" and last == "up" and not open_incident:
-                    health_repo.open_incident(
-                        customer_slug=customer_slug,
-                        hostname=result.hostname,
-                        check_name=hs.name,
-                        check_type=hs.check_type or "http",
-                        started_at=now,
-                        previous_status=last,
-                        incident_status=hs.status,
-                    )
-                elif hs.status == "up" and open_incident:
-                    started = open_incident["started_at"]
-                    duration = int((now - started).total_seconds()) if started else 0
-                    health_repo.close_incident(open_incident["id"], now, duration)
-            except Exception:  # noqa: BLE001
-                logger.debug(
-                    "Health incident bookkeeping failed for %s/%s",
-                    result.hostname,
-                    hs.name,
-                    exc_info=True,
-                )
 
     try:
-        health_repo.prune_health_history()
+        tracker.prune()
     except Exception:  # noqa: BLE001
         logger.warning("Failed to prune health history", exc_info=True)
 

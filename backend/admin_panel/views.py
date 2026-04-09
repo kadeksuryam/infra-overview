@@ -14,7 +14,7 @@ import json
 import logging
 
 from rest_framework import status
-from rest_framework.decorators import api_view
+from rest_framework.decorators import api_view, throttle_classes
 from rest_framework.request import Request
 from rest_framework.response import Response
 
@@ -28,12 +28,34 @@ from admin_panel.validation import (
     validate_static_host,
 )
 from core.crypto import get_crypto
+from core.throttling import AdminRateThrottle
 
 logger = logging.getLogger(__name__)
+
+# Every admin view in this module is decorated with
+#   @api_view([...])
+#   @throttle_classes([AdminRateThrottle])
+# so admin endpoints honour ADMIN_RATE_LIMIT (default 30/min) instead of
+# the global ApiRateThrottle (default 60/min).
 
 
 def _err(errors: list[str], status_code: int = 400) -> Response:
     return Response({"errors": errors}, status=status_code)
+
+
+def _trigger_background_sync() -> None:
+    """Fire-and-forget a full collection cycle. Mirrors the legacy
+    `app/admin/helpers.py:_trigger_background_sync` — every admin mutation
+    invalidates the customer cache and kicks the scheduler so the dashboard
+    reflects the change without waiting for the next 5-minute tick."""
+    try:
+        from inventory.views import invalidate_customer_cache
+        from scheduler.runners.cycle import run_cycle_async
+
+        invalidate_customer_cache()
+        run_cycle_async()
+    except Exception:  # noqa: BLE001 — never fail an admin write because of bg sync
+        logger.warning("Background sync trigger failed", exc_info=True)
 
 
 # ---------------------------------------------------------------------------
@@ -42,6 +64,7 @@ def _err(errors: list[str], status_code: int = 400) -> Response:
 
 
 @api_view(["GET", "POST"])
+@throttle_classes([AdminRateThrottle])
 def customer_list_or_create(request: Request) -> Response:
     if request.method == "GET":
         return Response({"items": repo.list_admin_customers()})
@@ -75,10 +98,12 @@ def customer_list_or_create(request: Request) -> Response:
         fields["healthcheck_endpoints"] = crypto.encrypt(json.dumps(endpoints))
 
     cid = repo.create_admin_customer(name=name, slug=slug, **fields)
+    _trigger_background_sync()
     return Response({"id": cid}, status=status.HTTP_201_CREATED)
 
 
 @api_view(["GET", "PUT", "DELETE"])
+@throttle_classes([AdminRateThrottle])
 def customer_detail(request: Request, customer_id: int) -> Response:
     row = repo.get_admin_customer(customer_id)
     if row is None:
@@ -89,6 +114,7 @@ def customer_detail(request: Request, customer_id: int) -> Response:
 
     if request.method == "DELETE":
         repo.delete_admin_customer(customer_id)
+        _trigger_background_sync()
         return Response(status=204)
 
     # PUT
@@ -125,6 +151,7 @@ def customer_detail(request: Request, customer_id: int) -> Response:
         )
 
     repo.update_admin_customer(customer_id, name=name, slug=slug, **fields)
+    _trigger_background_sync()
     return Response(repo.get_admin_customer(customer_id))
 
 
@@ -134,6 +161,7 @@ def customer_detail(request: Request, customer_id: int) -> Response:
 
 
 @api_view(["GET", "POST"])
+@throttle_classes([AdminRateThrottle])
 def provider_list_or_create(request: Request) -> Response:
     if request.method == "GET":
         return Response({"items": repo.list_admin_providers()})
@@ -156,10 +184,12 @@ def provider_list_or_create(request: Request) -> Response:
         encrypted_creds=encrypted,
         customer_slug=customer_slug,
     )
+    _trigger_background_sync()
     return Response({"id": pid}, status=status.HTTP_201_CREATED)
 
 
 @api_view(["GET", "PUT", "DELETE"])
+@throttle_classes([AdminRateThrottle])
 def provider_detail(request: Request, provider_id: int) -> Response:
     row = repo.get_admin_provider(provider_id)
     if row is None:
@@ -172,6 +202,7 @@ def provider_detail(request: Request, provider_id: int) -> Response:
 
     if request.method == "DELETE":
         repo.delete_admin_provider(provider_id)
+        _trigger_background_sync()
         return Response(status=204)
 
     # PUT
@@ -193,10 +224,12 @@ def provider_detail(request: Request, provider_id: int) -> Response:
         encrypted_creds=encrypted,
         customer_slug=customer_slug,
     )
+    _trigger_background_sync()
     return Response({"id": provider_id})
 
 
 @api_view(["POST"])
+@throttle_classes([AdminRateThrottle])
 def provider_test(request: Request) -> Response:
     """Smoke-test the credentials for a provider type without persisting."""
     data = request.data or {}
@@ -222,6 +255,7 @@ def provider_test(request: Request) -> Response:
 
 
 @api_view(["POST"])
+@throttle_classes([AdminRateThrottle])
 def provider_sync(request: Request) -> Response:
     """Trigger a full scheduler cycle in the background."""
     from inventory.views import invalidate_customer_cache
@@ -238,6 +272,7 @@ def provider_sync(request: Request) -> Response:
 
 
 @api_view(["GET", "POST"])
+@throttle_classes([AdminRateThrottle])
 def static_host_list_or_create(request: Request) -> Response:
     if request.method == "GET":
         return Response({"items": repo.list_admin_static_hosts()})
@@ -261,10 +296,12 @@ def static_host_list_or_create(request: Request) -> Response:
         ip=data.get("ip"),
         cost_monthly=data.get("cost_monthly"),
     )
+    _trigger_background_sync()
     return Response({"id": hid}, status=201)
 
 
 @api_view(["GET", "PUT", "DELETE"])
+@throttle_classes([AdminRateThrottle])
 def static_host_detail(request: Request, host_id: int) -> Response:
     row = repo.get_admin_static_host(host_id)
     if row is None:
@@ -274,6 +311,7 @@ def static_host_detail(request: Request, host_id: int) -> Response:
         return Response(row)
     if request.method == "DELETE":
         repo.delete_admin_static_host(host_id)
+        _trigger_background_sync()
         return Response(status=204)
 
     data = request.data or {}
@@ -297,6 +335,7 @@ def static_host_detail(request: Request, host_id: int) -> Response:
         "cost_monthly",
     }}
     repo.update_admin_static_host(host_id, **fields)
+    _trigger_background_sync()
     return Response(repo.get_admin_static_host(host_id))
 
 
@@ -306,6 +345,7 @@ def static_host_detail(request: Request, host_id: int) -> Response:
 
 
 @api_view(["GET", "POST"])
+@throttle_classes([AdminRateThrottle])
 def external_service_list_or_create(request: Request) -> Response:
     if request.method == "GET":
         return Response({"items": repo.list_admin_external_services()})
@@ -328,10 +368,12 @@ def external_service_list_or_create(request: Request) -> Response:
         url=data.get("url"),
         cost_monthly_eur=data.get("cost_monthly_eur"),
     )
+    _trigger_background_sync()
     return Response({"id": sid}, status=201)
 
 
 @api_view(["GET", "PUT", "DELETE"])
+@throttle_classes([AdminRateThrottle])
 def external_service_detail(request: Request, service_id: int) -> Response:
     row = repo.get_admin_external_service(service_id)
     if row is None:
@@ -341,6 +383,7 @@ def external_service_detail(request: Request, service_id: int) -> Response:
         return Response(row)
     if request.method == "DELETE":
         repo.delete_admin_external_service(service_id)
+        _trigger_background_sync()
         return Response(status=204)
 
     data = request.data or {}
@@ -363,6 +406,7 @@ def external_service_detail(request: Request, service_id: int) -> Response:
         "cost_monthly_eur",
     }}
     repo.update_admin_external_service(service_id, **fields)
+    _trigger_background_sync()
     return Response(repo.get_admin_external_service(service_id))
 
 
@@ -372,6 +416,7 @@ def external_service_detail(request: Request, service_id: int) -> Response:
 
 
 @api_view(["GET", "POST"])
+@throttle_classes([AdminRateThrottle])
 def cost_override_list_or_create(request: Request) -> Response:
     if request.method == "GET":
         return Response({"items": repo.list_cost_overrides()})
@@ -386,10 +431,12 @@ def cost_override_list_or_create(request: Request) -> Response:
     if cost < 0:
         return _err(["cost_monthly_eur must be >= 0"])
     repo.upsert_cost_override(hostname, cost, data.get("note"))
+    _trigger_background_sync()
     return Response({"hostname": hostname}, status=201)
 
 
 @api_view(["GET", "PUT", "DELETE"])
+@throttle_classes([AdminRateThrottle])
 def cost_override_detail(request: Request, hostname: str) -> Response:
     row = repo.get_cost_override(hostname)
     if row is None and request.method != "PUT":
@@ -399,6 +446,7 @@ def cost_override_detail(request: Request, hostname: str) -> Response:
         return Response(row)
     if request.method == "DELETE":
         repo.delete_cost_override(hostname)
+        _trigger_background_sync()
         return Response(status=204)
 
     # PUT — upsert
@@ -410,6 +458,7 @@ def cost_override_detail(request: Request, hostname: str) -> Response:
     if cost < 0:
         return _err(["cost_monthly_eur must be >= 0"])
     repo.upsert_cost_override(hostname, cost, data.get("note"))
+    _trigger_background_sync()
     return Response(repo.get_cost_override(hostname))
 
 
@@ -419,6 +468,7 @@ def cost_override_detail(request: Request, hostname: str) -> Response:
 
 
 @api_view(["GET"])
+@throttle_classes([AdminRateThrottle])
 def server_type_list(request: Request) -> Response:
     provider = request.query_params.get("provider")
     return Response(

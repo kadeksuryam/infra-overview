@@ -20,8 +20,8 @@ import type {
   Page,
   ProviderStats,
   SearchHit,
-  Server,
   ServerCostOverride,
+  ServerDetail,
   ServerTypeInfo,
   ServerWithContext,
   SyncStatusResponse,
@@ -77,10 +77,7 @@ export function useServers(filters: Record<string, string> = {}) {
 export function useServer(hostname: string | undefined) {
   return useQuery({
     queryKey: ["server", hostname],
-    queryFn: () =>
-      api.get<Server & { customer: string; project: string }>(
-        `/api/v1/servers/${hostname}`,
-      ),
+    queryFn: () => api.get<ServerDetail>(`/api/v1/servers/${hostname}`),
     enabled: !!hostname,
   });
 }

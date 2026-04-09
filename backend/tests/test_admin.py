@@ -29,6 +29,16 @@ def crypto_singleton():
     reset_crypto()
 
 
+@pytest.fixture(autouse=True)
+def disable_background_sync(monkeypatch):
+    """Admin mutations fire-and-forget a scheduler cycle in a background
+    thread. That thread uses its own DB connection, so its writes commit
+    outside the pytest-django test transaction and leak into other tests.
+    Disable it for admin unit tests — scheduler behaviour is covered by
+    test_scheduler.py."""
+    monkeypatch.setattr("admin_panel.views._trigger_background_sync", lambda: None)
+
+
 @pytest.fixture
 def auth():
     return {"HTTP_AUTHORIZATION": "Bearer test-pw"}

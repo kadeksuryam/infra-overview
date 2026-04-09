@@ -1,7 +1,0 @@
-{% extends "base.html" %}
-{% block title %}Dashboard - Infrastructure Overview{% endblock %}
-{% block content %}
-<div id="content" hx-get="/?group={{ group }}" hx-trigger="every 60s" hx-target="#content" hx-swap="innerHTML">
-{% include "_dashboard_content.html" %}
-</div>
-{% endblock %}

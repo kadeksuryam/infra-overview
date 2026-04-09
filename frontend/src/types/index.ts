@@ -82,6 +82,42 @@ export interface ServerWithContext extends Server {
   project: string;
 }
 
+/** GET /api/v1/servers/{hostname} — server detail with cached extras. */
+export interface ServerDetail extends ServerWithContext {
+  optimization: OptimizationSuggestion | null;
+  utilization: UtilizationSummary | null;
+  trends: TrendResult[];
+  trends_updated_at: string | null;
+  uptime_data: UptimeRow[];
+  recent_incidents: HealthIncident[];
+  grafana_url: string | null;
+  grafana_dashboard_uid: string;
+}
+
+export interface UptimeRow {
+  hostname: string;
+  check_name: string;
+  uptime_24h: number | null;
+  uptime_7d: number | null;
+  uptime_30d: number | null;
+  total_checks_24h: number | null;
+  total_checks_7d: number | null;
+  total_checks_30d: number | null;
+}
+
+export interface HealthIncident {
+  id: number;
+  customer_slug: string;
+  hostname: string;
+  check_name: string;
+  check_type: string;
+  started_at: string;
+  ended_at: string | null;
+  previous_status: string;
+  incident_status: string;
+  duration_seconds: number | null;
+}
+
 export interface Resource {
   type: string;
   name: string;
