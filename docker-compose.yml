@@ -71,6 +71,10 @@ services:
         condition: service_healthy
     volumes:
       - ${SSH_KEY_PATH:-${HOME}/.ssh/id_ed25519}:/app/.ssh/id_ed25519:ro
+    # The Dockerfile's HEALTHCHECK curls :8080 but the scheduler doesn't
+    # run a web server — disable so the orchestrator doesn't restart it.
+    healthcheck:
+      disable: true
     # Sleep loop replaces the legacy in-process asyncio scheduler. Single
     # responsibility, multi-replica safe (advisory lock in run_cycle()).
     command: >

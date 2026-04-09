@@ -32,12 +32,28 @@ docker compose up --build -d
 ### Migrating an existing deployment (legacy FastAPI → this stack)
 
 The Django models map 1:1 onto the legacy table names, so the same Postgres
-volume can be reused. Run the initial migrations with `--fake-initial` so
-Django marks the legacy-matching tables as already applied and only adds
-its own auth/sessions/contenttypes tables:
+volume can be reused.
+
+**Step 1 — preserve your encryption key.** The legacy app encrypted provider
+credentials with a Fernet key, either via the `ENCRYPTION_KEY` env var or an
+auto-generated file at `data/.encryption_key`. **If you don't migrate that
+key, every stored credential becomes unreadable, and the next scheduler
+cycle will overwrite your customer cache with empty data.** Either:
+
+- Copy the legacy `data/.encryption_key` file to `backend/data/.encryption_key`
+  inside the container (mount via a volume), OR
+- Read it once and put its contents in `.env` as `ENCRYPTION_KEY=<value>`
+
+**Step 2 — run migrations against the existing volume:**
 
 ```bash
+# Mark the legacy tables as already created (they match Django's models 1:1)
 docker compose exec backend python manage.py migrate --fake-initial
+
+# Convert legacy TEXT timestamp columns to TIMESTAMPTZ in place. This is
+# idempotent — safe on fresh deploys (no-op) and on legacy deploys
+# (one-time data conversion via Postgres' column::timestamptz cast).
+docker compose exec backend python manage.py migrate inventory
 ```
 
 After that, regular `docker compose up` works normally.
