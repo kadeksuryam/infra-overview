@@ -29,6 +29,19 @@ docker compose up --build -d
 # Dashboard: http://localhost:8080
 ```
 
+### Migrating an existing deployment (legacy FastAPI → this stack)
+
+The Django models map 1:1 onto the legacy table names, so the same Postgres
+volume can be reused. Run the initial migrations with `--fake-initial` so
+Django marks the legacy-matching tables as already applied and only adds
+its own auth/sessions/contenttypes tables:
+
+```bash
+docker compose exec backend python manage.py migrate --fake-initial
+```
+
+After that, regular `docker compose up` works normally.
+
 The compose stack runs three services:
 
 | Service | Description |

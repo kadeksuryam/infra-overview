@@ -1,13 +1,10 @@
-# Docker Compose for the new Django + React stack.
+# Docker Compose for the Django + React stack.
 #
 # Services:
-#   db        — PostgreSQL 16, same volume + credentials as the legacy compose
-#               so existing data carries over (Phase 14 will run a one-time
-#               `manage.py migrate` against the existing volume).
+#   db        — PostgreSQL 16, persistent volume keyed `pgdata`
 #   backend   — Django + Gunicorn serving the SPA + JSON API on :8080
-#   scheduler — same image, runs `manage.py run_scheduler` in a sleep loop
-#
-# Promoted to docker-compose.yml in Phase 14.
+#   scheduler — same image, runs `manage.py run_scheduler` every
+#               POLL_INTERVAL_SECONDS via a sleep loop
 
 services:
   db:
@@ -35,7 +32,7 @@ services:
   backend:
     build:
       context: .
-      dockerfile: Dockerfile.new
+      dockerfile: Dockerfile
     restart: unless-stopped
     env_file: .env
     environment:
@@ -63,7 +60,7 @@ services:
   scheduler:
     build:
       context: .
-      dockerfile: Dockerfile.new
+      dockerfile: Dockerfile
     restart: unless-stopped
     env_file: .env
     environment:

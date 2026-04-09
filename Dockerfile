@@ -1,10 +1,8 @@
-# Multi-stage build for the new Django + React stack.
+# Multi-stage build for the Django + React stack.
 #
 # Stage 1: build the Vite SPA into static assets.
 # Stage 2: install the Django backend and copy the SPA build into
 #          backend/static/spa/ where Django serves it as the catch-all.
-#
-# This file becomes the canonical Dockerfile in Phase 14 (old one removed).
 
 # ---------------------------------------------------------------------------
 # Stage 1: frontend build

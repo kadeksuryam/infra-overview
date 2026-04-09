@@ -1,9 +1,7 @@
-/** Auth state — checks `/api/v1/health` to verify the session, redirects
- * to /login on UnauthorizedError.
- *
- * The auth model is "session cookie + bearer token" — both flows just
- * call API endpoints; an UnauthorizedError thrown by the fetch client is
- * the signal to send the user to /login.
+/** Auth state — probes a protected endpoint to verify the session,
+ * redirects to /login on UnauthorizedError. /api/v1/health is unauthed
+ * so we can't use it as a probe; /api/v1/customers requires auth and is
+ * cheap.
  */
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
