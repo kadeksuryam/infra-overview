@@ -1,11 +1,11 @@
 /**
- * The remaining 4 settings tabs (StaticHosts, ExternalServices, ServerTypes,
- * CostOverrides) live here together. They're all simple table + form pairs;
- * a single file keeps the boilerplate manageable.
+ * StaticHosts, ExternalServices, ServerTypes (read-only), CostOverrides.
+ * Each tab supports add + edit + delete (cost overrides via upsert).
  */
 import { useState } from "react";
 
 import {
+  useAdminCustomers,
   useAdminExternalServices,
   useAdminStaticHosts,
   useCostOverrides,
@@ -15,67 +15,194 @@ import {
   useDeleteExternalService,
   useDeleteStaticHost,
   useServerTypeCatalog,
+  useUpdateExternalService,
+  useUpdateStaticHost,
   useUpsertCostOverride,
 } from "@/api/queries";
+import { useToast } from "@/components/Toast";
 import { formatCost } from "@/lib/format";
+import type { AdminExternalService, AdminStaticHost } from "@/types";
 
 // ---------------------------------------------------------------------------
 // Static Hosts
 // ---------------------------------------------------------------------------
 
+interface StaticHostForm {
+  hostname: string;
+  customer_slug: string;
+  project: string;
+  environment: string;
+  provider: string;
+  ip: string;
+  cost_monthly: string;
+}
+
+const _emptyStaticHost: StaticHostForm = {
+  hostname: "",
+  customer_slug: "",
+  project: "",
+  environment: "prod",
+  provider: "proxmox",
+  ip: "",
+  cost_monthly: "",
+};
+
 export function StaticHostsTab() {
   const list = useAdminStaticHosts();
+  const customers = useAdminCustomers();
   const create = useCreateStaticHost();
+  const update = useUpdateStaticHost();
   const del = useDeleteStaticHost();
-  const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState({
-    hostname: "",
-    project: "",
-    environment: "prod",
-    provider: "proxmox",
-    ip: "",
-    cost_monthly: "",
-  });
+  const toast = useToast();
+
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [form, setForm] = useState<StaticHostForm>(_emptyStaticHost);
+  const showForm = adding || editingId !== null;
+
+  function startAdd() {
+    setForm(_emptyStaticHost);
+    setAdding(true);
+    setEditingId(null);
+  }
+
+  function startEdit(h: AdminStaticHost) {
+    setForm({
+      hostname: h.hostname,
+      customer_slug: h.customer_slug ?? "",
+      project: h.project,
+      environment: h.environment,
+      provider: h.provider,
+      ip: h.ip ?? "",
+      cost_monthly:
+        h.cost_monthly !== null && h.cost_monthly !== undefined
+          ? String(h.cost_monthly)
+          : "",
+    });
+    setEditingId(h.id);
+    setAdding(false);
+  }
+
+  function cancel() {
+    setAdding(false);
+    setEditingId(null);
+  }
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    const body: Partial<AdminStaticHost> = {
+      hostname: form.hostname,
+      customer_slug: form.customer_slug || null,
+      project: form.project,
+      environment: form.environment,
+      provider: form.provider,
+      ip: form.ip || null,
+      cost_monthly: form.cost_monthly ? Number(form.cost_monthly) : null,
+    };
+    try {
+      if (editingId !== null) {
+        await update.mutateAsync({ id: editingId, body });
+        toast.success(`Updated ${form.hostname}`);
+      } else {
+        await create.mutateAsync(body);
+        toast.success(`Created ${form.hostname}`);
+      }
+      cancel();
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Save failed");
+    }
+  }
 
   return (
     <section>
-      <SectionHeader title="Static Hosts" onAdd={() => setShowForm(!showForm)} adding={showForm} />
+      <SectionHeader
+        title="Static Hosts"
+        onAdd={() => (showForm ? cancel() : startAdd())}
+        adding={showForm}
+      />
       {showForm && (
         <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            await create.mutateAsync({
-              hostname: form.hostname,
-              project: form.project,
-              environment: form.environment,
-              provider: form.provider,
-              ip: form.ip || undefined,
-              cost_monthly: form.cost_monthly ? Number(form.cost_monthly) : undefined,
-            } as Partial<{ hostname: string; project: string; environment: string; provider: string; ip: string; cost_monthly: number }>);
-            setForm({ hostname: "", project: "", environment: "prod", provider: "proxmox", ip: "", cost_monthly: "" });
-            setShowForm(false);
-          }}
+          onSubmit={submit}
           className="rounded-lg border border-border bg-surface p-4 mb-3 grid grid-cols-2 gap-2"
         >
-          <Input label="Hostname" value={form.hostname} onChange={(v) => setForm({ ...form, hostname: v })} required />
-          <Input label="Project" value={form.project} onChange={(v) => setForm({ ...form, project: v })} required />
-          <Input label="Environment" value={form.environment} onChange={(v) => setForm({ ...form, environment: v })} required />
-          <Input label="Provider" value={form.provider} onChange={(v) => setForm({ ...form, provider: v })} required />
-          <Input label="IP" value={form.ip} onChange={(v) => setForm({ ...form, ip: v })} />
-          <Input label="Cost (€/mo)" value={form.cost_monthly} onChange={(v) => setForm({ ...form, cost_monthly: v })} />
-          <div className="col-span-2 flex justify-end">
-            <button type="submit" className="rounded bg-accent px-3 py-2 text-white text-sm font-medium">
-              Save
+          <h3 className="col-span-2 font-semibold text-sm">
+            {editingId ? "Edit static host" : "Add static host"}
+          </h3>
+          <Input
+            label="Hostname"
+            value={form.hostname}
+            onChange={(v) => setForm({ ...form, hostname: v })}
+            required
+          />
+          <CustomerSelect
+            value={form.customer_slug}
+            customers={customers.data?.items ?? []}
+            onChange={(v) => setForm({ ...form, customer_slug: v })}
+          />
+          <Input
+            label="Project"
+            value={form.project}
+            onChange={(v) => setForm({ ...form, project: v })}
+            required
+          />
+          <Input
+            label="Environment"
+            value={form.environment}
+            onChange={(v) => setForm({ ...form, environment: v })}
+            required
+          />
+          <Input
+            label="Provider"
+            value={form.provider}
+            onChange={(v) => setForm({ ...form, provider: v })}
+            required
+          />
+          <Input
+            label="IP"
+            value={form.ip}
+            onChange={(v) => setForm({ ...form, ip: v })}
+          />
+          <Input
+            label="Cost (€/mo)"
+            value={form.cost_monthly}
+            onChange={(v) => setForm({ ...form, cost_monthly: v })}
+          />
+          <div className="col-span-2 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={cancel}
+              className="rounded border border-border px-3 py-2 text-sm"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="rounded bg-accent px-3 py-2 text-white text-sm font-medium"
+            >
+              {editingId ? "Update" : "Save"}
             </button>
           </div>
         </form>
       )}
-      <SimpleTable
-        columns={["Hostname", "Project", "Env", "Provider", "IP", "Cost"]}
+      <EditableTable
+        columns={["Hostname", "Customer", "Project", "Env", "Provider", "IP", "Cost"]}
         rows={(list.data?.items ?? []).map((h) => ({
           id: h.id,
-          values: [h.hostname, h.project, h.environment, h.provider, h.ip ?? "—", formatCost(h.cost_monthly)],
-          onDelete: () => del.mutate(h.id),
+          values: [
+            h.hostname,
+            h.customer_slug ?? "—",
+            h.project,
+            h.environment,
+            h.provider,
+            h.ip ?? "—",
+            formatCost(h.cost_monthly),
+          ],
+          onEdit: () => startEdit(h),
+          onDelete: () =>
+            del.mutate(h.id, {
+              onSuccess: () => toast.success(`Deleted ${h.hostname}`),
+              onError: () => toast.error("Delete failed"),
+            }),
         }))}
       />
     </section>
@@ -86,56 +213,182 @@ export function StaticHostsTab() {
 // External Services
 // ---------------------------------------------------------------------------
 
+interface ExternalServiceForm {
+  customer_slug: string;
+  project: string;
+  platform: string;
+  name: string;
+  description: string;
+  url: string;
+  cost_monthly_eur: string;
+}
+
+const _emptyExternalService: ExternalServiceForm = {
+  customer_slug: "",
+  project: "",
+  platform: "cloudflare",
+  name: "",
+  description: "",
+  url: "",
+  cost_monthly_eur: "",
+};
+
 export function ExternalServicesTab() {
   const list = useAdminExternalServices();
+  const customers = useAdminCustomers();
   const create = useCreateExternalService();
+  const update = useUpdateExternalService();
   const del = useDeleteExternalService();
-  const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState({
-    project: "",
-    platform: "cloudflare",
-    name: "",
-    url: "",
-    cost_monthly_eur: "",
-  });
+  const toast = useToast();
+
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [form, setForm] = useState<ExternalServiceForm>(_emptyExternalService);
+  const showForm = adding || editingId !== null;
+
+  function startAdd() {
+    setForm(_emptyExternalService);
+    setAdding(true);
+    setEditingId(null);
+  }
+
+  function startEdit(s: AdminExternalService) {
+    setForm({
+      customer_slug: s.customer_slug ?? "",
+      project: s.project,
+      platform: s.platform,
+      name: s.name,
+      description: s.description ?? "",
+      url: s.url ?? "",
+      cost_monthly_eur:
+        s.cost_monthly_eur !== null && s.cost_monthly_eur !== undefined
+          ? String(s.cost_monthly_eur)
+          : "",
+    });
+    setEditingId(s.id);
+    setAdding(false);
+  }
+
+  function cancel() {
+    setAdding(false);
+    setEditingId(null);
+  }
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    const body: Partial<AdminExternalService> = {
+      customer_slug: form.customer_slug || null,
+      project: form.project,
+      platform: form.platform,
+      name: form.name,
+      description: form.description || null,
+      url: form.url || null,
+      cost_monthly_eur: form.cost_monthly_eur
+        ? Number(form.cost_monthly_eur)
+        : null,
+    };
+    try {
+      if (editingId !== null) {
+        await update.mutateAsync({ id: editingId, body });
+        toast.success(`Updated ${form.name}`);
+      } else {
+        await create.mutateAsync(body);
+        toast.success(`Created ${form.name}`);
+      }
+      cancel();
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Save failed");
+    }
+  }
 
   return (
     <section>
-      <SectionHeader title="External Services" onAdd={() => setShowForm(!showForm)} adding={showForm} />
+      <SectionHeader
+        title="External Services"
+        onAdd={() => (showForm ? cancel() : startAdd())}
+        adding={showForm}
+      />
       {showForm && (
         <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            await create.mutateAsync({
-              project: form.project,
-              platform: form.platform,
-              name: form.name,
-              url: form.url || undefined,
-              cost_monthly_eur: form.cost_monthly_eur ? Number(form.cost_monthly_eur) : undefined,
-            } as Partial<{ project: string; platform: string; name: string; url: string; cost_monthly_eur: number }>);
-            setForm({ project: "", platform: "cloudflare", name: "", url: "", cost_monthly_eur: "" });
-            setShowForm(false);
-          }}
+          onSubmit={submit}
           className="rounded-lg border border-border bg-surface p-4 mb-3 grid grid-cols-2 gap-2"
         >
-          <Input label="Project" value={form.project} onChange={(v) => setForm({ ...form, project: v })} required />
-          <Input label="Platform" value={form.platform} onChange={(v) => setForm({ ...form, platform: v })} required />
-          <Input label="Name" value={form.name} onChange={(v) => setForm({ ...form, name: v })} required />
-          <Input label="URL" value={form.url} onChange={(v) => setForm({ ...form, url: v })} />
-          <Input label="Cost (€/mo)" value={form.cost_monthly_eur} onChange={(v) => setForm({ ...form, cost_monthly_eur: v })} />
-          <div className="col-span-2 flex justify-end">
-            <button type="submit" className="rounded bg-accent px-3 py-2 text-white text-sm font-medium">
-              Save
+          <h3 className="col-span-2 font-semibold text-sm">
+            {editingId ? "Edit external service" : "Add external service"}
+          </h3>
+          <CustomerSelect
+            value={form.customer_slug}
+            customers={customers.data?.items ?? []}
+            onChange={(v) => setForm({ ...form, customer_slug: v })}
+          />
+          <Input
+            label="Project"
+            value={form.project}
+            onChange={(v) => setForm({ ...form, project: v })}
+            required
+          />
+          <Input
+            label="Platform"
+            value={form.platform}
+            onChange={(v) => setForm({ ...form, platform: v })}
+            required
+          />
+          <Input
+            label="Name"
+            value={form.name}
+            onChange={(v) => setForm({ ...form, name: v })}
+            required
+          />
+          <Input
+            label="Description"
+            value={form.description}
+            onChange={(v) => setForm({ ...form, description: v })}
+          />
+          <Input
+            label="URL"
+            value={form.url}
+            onChange={(v) => setForm({ ...form, url: v })}
+          />
+          <Input
+            label="Cost (€/mo)"
+            value={form.cost_monthly_eur}
+            onChange={(v) => setForm({ ...form, cost_monthly_eur: v })}
+          />
+          <div className="col-span-2 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={cancel}
+              className="rounded border border-border px-3 py-2 text-sm"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="rounded bg-accent px-3 py-2 text-white text-sm font-medium"
+            >
+              {editingId ? "Update" : "Save"}
             </button>
           </div>
         </form>
       )}
-      <SimpleTable
-        columns={["Platform", "Name", "Project", "URL", "Cost"]}
+      <EditableTable
+        columns={["Platform", "Name", "Customer", "Project", "URL", "Cost"]}
         rows={(list.data?.items ?? []).map((s) => ({
           id: s.id,
-          values: [s.platform, s.name, s.project, s.url ?? "—", formatCost(s.cost_monthly_eur)],
-          onDelete: () => del.mutate(s.id),
+          values: [
+            s.platform,
+            s.name,
+            s.customer_slug ?? "—",
+            s.project,
+            s.url ?? "—",
+            formatCost(s.cost_monthly_eur),
+          ],
+          onEdit: () => startEdit(s),
+          onDelete: () =>
+            del.mutate(s.id, {
+              onSuccess: () => toast.success(`Deleted ${s.name}`),
+              onError: () => toast.error("Delete failed"),
+            }),
         }))}
       />
     </section>
@@ -192,9 +445,16 @@ export function CostOverridesTab() {
   const list = useCostOverrides();
   const upsert = useUpsertCostOverride();
   const del = useDeleteCostOverride();
+  const toast = useToast();
   const [hostname, setHostname] = useState("");
   const [cost, setCost] = useState("");
   const [note, setNote] = useState("");
+
+  function startEdit(o: { hostname: string; cost_monthly_eur: number; note: string | null }) {
+    setHostname(o.hostname);
+    setCost(String(o.cost_monthly_eur));
+    setNote(o.note ?? "");
+  }
 
   return (
     <section>
@@ -202,14 +462,19 @@ export function CostOverridesTab() {
       <form
         onSubmit={async (e) => {
           e.preventDefault();
-          await upsert.mutateAsync({
-            hostname,
-            cost_monthly_eur: Number(cost),
-            note: note || null,
-          });
-          setHostname("");
-          setCost("");
-          setNote("");
+          try {
+            await upsert.mutateAsync({
+              hostname,
+              cost_monthly_eur: Number(cost),
+              note: note || null,
+            });
+            toast.success(`Saved ${hostname}`);
+            setHostname("");
+            setCost("");
+            setNote("");
+          } catch (err: unknown) {
+            toast.error(err instanceof Error ? err.message : "Save failed");
+          }
         }}
         className="rounded-lg border border-border bg-surface p-4 mb-3 grid grid-cols-3 gap-2"
       >
@@ -217,8 +482,11 @@ export function CostOverridesTab() {
         <Input label="Cost (€/mo)" value={cost} onChange={setCost} required />
         <Input label="Note" value={note} onChange={setNote} />
         <div className="col-span-3 flex justify-end">
-          <button type="submit" className="rounded bg-accent px-3 py-2 text-white text-sm font-medium">
-            Save
+          <button
+            type="submit"
+            className="rounded bg-accent px-3 py-2 text-white text-sm font-medium"
+          >
+            Save / upsert
           </button>
         </div>
       </form>
@@ -238,10 +506,21 @@ export function CostOverridesTab() {
                 <td className="px-3 py-2 font-mono">{o.hostname}</td>
                 <td className="px-3 py-2 text-right">{formatCost(o.cost_monthly_eur)}</td>
                 <td className="px-3 py-2 text-muted">{o.note ?? "—"}</td>
-                <td className="px-3 py-2 text-right">
+                <td className="px-3 py-2 text-right space-x-2">
+                  <button
+                    onClick={() => startEdit(o)}
+                    className="text-accent hover:underline text-sm"
+                  >
+                    Edit
+                  </button>
                   <button
                     onClick={() => {
-                      if (confirm(`Delete override for ${o.hostname}?`)) del.mutate(o.hostname);
+                      if (confirm(`Delete override for ${o.hostname}?`)) {
+                        del.mutate(o.hostname, {
+                          onSuccess: () => toast.success("Deleted"),
+                          onError: () => toast.error("Delete failed"),
+                        });
+                      }
                     }}
                     className="text-red hover:underline text-sm"
                   >
@@ -307,12 +586,45 @@ function Input({
   );
 }
 
-function SimpleTable({
+function CustomerSelect({
+  value,
+  customers,
+  onChange,
+}: {
+  value: string;
+  customers: { slug: string; name: string }[];
+  onChange: (v: string) => void;
+}) {
+  return (
+    <label className="block text-sm">
+      <span className="text-xs uppercase text-muted">Customer</span>
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="mt-0.5 w-full rounded border border-border bg-bg px-3 py-2"
+      >
+        <option value="">— No customer —</option>
+        {customers.map((c) => (
+          <option key={c.slug} value={c.slug}>
+            {c.name} ({c.slug})
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function EditableTable({
   columns,
   rows,
 }: {
   columns: string[];
-  rows: { id: number | string; values: (string | number)[]; onDelete?: () => void }[];
+  rows: {
+    id: number | string;
+    values: (string | number)[];
+    onEdit?: () => void;
+    onDelete?: () => void;
+  }[];
 }) {
   return (
     <div className="rounded-lg border border-border bg-surface overflow-x-auto">
@@ -335,7 +647,15 @@ function SimpleTable({
                   {v}
                 </td>
               ))}
-              <td className="px-3 py-2 text-right">
+              <td className="px-3 py-2 text-right space-x-2">
+                {r.onEdit && (
+                  <button
+                    onClick={r.onEdit}
+                    className="text-accent hover:underline text-sm"
+                  >
+                    Edit
+                  </button>
+                )}
                 {r.onDelete && (
                   <button
                     onClick={() => {

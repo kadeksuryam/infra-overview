@@ -149,6 +149,16 @@ export function useCreateAdminCustomer() {
   });
 }
 
+export function useUpdateAdminCustomer() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: number; body: Record<string, unknown> }) =>
+      api.put<AdminCustomer>(`/api/v1/admin/customers/${id}`, body),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "customers"] }),
+  });
+}
+
+
 export function useDeleteAdminCustomer() {
   const qc = useQueryClient();
   return useMutation({
@@ -174,6 +184,16 @@ export function useCreateAdminProvider() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "providers"] }),
   });
 }
+
+export function useUpdateAdminProvider() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: number; body: Record<string, unknown> }) =>
+      api.put<{ id: number }>(`/api/v1/admin/providers/${id}`, body),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "providers"] }),
+  });
+}
+
 
 export function useDeleteAdminProvider() {
   const qc = useQueryClient();
@@ -222,6 +242,16 @@ export function useCreateStaticHost() {
   });
 }
 
+export function useUpdateStaticHost() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: number; body: Partial<AdminStaticHost> }) =>
+      api.put<AdminStaticHost>(`/api/v1/admin/static-hosts/${id}`, body),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "static-hosts"] }),
+  });
+}
+
+
 export function useDeleteStaticHost() {
   const qc = useQueryClient();
   return useMutation({
@@ -249,6 +279,23 @@ export function useCreateExternalService() {
       qc.invalidateQueries({ queryKey: ["admin", "external-services"] }),
   });
 }
+
+export function useUpdateExternalService() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      body,
+    }: {
+      id: number;
+      body: Partial<AdminExternalService>;
+    }) =>
+      api.put<AdminExternalService>(`/api/v1/admin/external-services/${id}`, body),
+    onSuccess: () =>
+      qc.invalidateQueries({ queryKey: ["admin", "external-services"] }),
+  });
+}
+
 
 export function useDeleteExternalService() {
   const qc = useQueryClient();
