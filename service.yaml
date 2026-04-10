@@ -1,0 +1,29 @@
+backend:
+  path: backend/
+  dockerfile: backend/Dockerfile
+  context: backend/
+  port: 8000
+  health_check: /api/health/
+  dev:
+    dockerfile: backend/Dockerfile.dev
+    context: .
+    start: python manage.py runserver 0.0.0.0:8000
+    health_check: /api/health/
+    migrate: python manage.py migrate --noinput
+    checks: python -m pytest tests/ -q
+
+frontend:
+  path: frontend/
+  dockerfile: frontend/Dockerfile
+  context: .
+  port: 80
+  dev:
+    dockerfile: frontend/Dockerfile.dev
+    context: .
+    port: 3000
+    start: npx vite --host 0.0.0.0 --port 3000
+    health_check: /__vite_health
+    checks: npx tsc --noEmit && npx vitest run
+
+worker:
+  start: sh -c 'while true; do python manage.py run_scheduler; sleep ${POLL_INTERVAL_SECONDS:-300}; done'

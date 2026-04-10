@@ -47,6 +47,12 @@ def _spa_asset(_request, asset_path: str) -> HttpResponse:
     )
     return FileResponse(open(full, "rb"), content_type=ct)
 
+# Platform K8s health probe (liveness/readiness) — must match service.yaml
+platform_health = [
+    path("api/health", inventory_views.health),
+    path("api/health/", inventory_views.health),
+]
+
 # /api/v1/* — JSON API
 api_v1_patterns = [
     # Public (no auth, no throttle)
@@ -152,5 +158,10 @@ spa_patterns = [
 ]
 
 urlpatterns = (
-    api_v1_patterns + probe_patterns + auth_patterns + admin_patterns + spa_patterns
+    platform_health
+    + api_v1_patterns
+    + probe_patterns
+    + auth_patterns
+    + admin_patterns
+    + spa_patterns
 )

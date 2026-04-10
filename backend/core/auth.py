@@ -1,20 +1,19 @@
 """DRF authentication classes.
 
-Two authentication modes, matching the legacy FastAPI behaviour:
+Three authentication modes, tried in order:
 
-1. `BearerTokenAuthentication` — `Authorization: Bearer <password>` compared
-   against `OVERVIEW_AUTH_PASSWORD` using `secrets.compare_digest`. Used by
-   API clients and the Prometheus scraper. Returns a synthetic user.
+1. `InternalServiceAuthentication` — `X-Auth-User` header set by
+   Traefik ForwardAuth. Only active when `IS_INTERNAL_SERVICE=true`.
+   Returns a real Django User looked up/created by handler_user_id.
 
-2. DRF's built-in `SessionAuthentication` — for the React SPA. Django's
-   session middleware validates the cookie; CSRF is enforced by
-   `CsrfViewMiddleware` globally and by DRF for session-authenticated
-   mutating requests.
+2. `BearerTokenAuthentication` — `Authorization: Bearer <password>`
+   compared against `OVERVIEW_AUTH_PASSWORD`. For API clients and
+   Prometheus. Returns a synthetic user.
 
-Bearer auth that fails returns `None` (not `AuthenticationFailed`) so DRF
-moves on to the next authenticator — matches the legacy fall-through where
-a request with a wrong `Authorization` header but a valid session cookie
-was still allowed in.
+3. DRF's built-in `SessionAuthentication` — for the React SPA.
+   Django session cookie + CSRF.
+
+Each authenticator returns `None` on a miss so DRF tries the next one.
 """
 from __future__ import annotations
 
@@ -26,6 +25,57 @@ from django.contrib.auth.models import AnonymousUser
 from rest_framework.authentication import BaseAuthentication
 
 logger = logging.getLogger(__name__)
+
+
+_IS_INTERNAL = os.environ.get("IS_INTERNAL_SERVICE", "false").lower() in (
+    "true",
+    "1",
+    "yes",
+)
+
+
+class InternalServiceAuthentication(BaseAuthentication):
+    """Authenticate via X-Auth-User header (set by Traefik ForwardAuth).
+
+    Only active when IS_INTERNAL_SERVICE=true. When false, returns None
+    immediately so the next authenticator (Bearer / Session) takes over.
+    """
+
+    def authenticate(self, request):
+        if not _IS_INTERNAL:
+            return None
+
+        handler_user_id = request.META.get("HTTP_X_AUTH_USER")
+        if not handler_user_id:
+            return None
+
+        try:
+            handler_id = int(handler_user_id)
+        except (ValueError, TypeError):
+            return None
+
+        from django.contrib.auth.models import User
+
+        username = f"handler_{handler_id}"
+        user, created = User.objects.update_or_create(
+            username=username,
+            defaults={
+                "email": request.META.get("HTTP_X_AUTH_EMAIL", "") or "",
+                "first_name": request.META.get("HTTP_X_AUTH_FIRST_NAME", "") or "",
+                "last_name": request.META.get("HTTP_X_AUTH_LAST_NAME", "") or "",
+                "is_active": True,
+            },
+        )
+        if created:
+            user.set_unusable_password()
+            user.save(update_fields=["password"])
+
+        return (user, None)
+
+    def authenticate_header(self, request) -> str:
+        # DRF uses the FIRST authenticator's header for 401 responses.
+        # Without this, unauthenticated requests get 403 instead of 401.
+        return 'Bearer realm="api"'
 
 
 class _BearerUser(AnonymousUser):

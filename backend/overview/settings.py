@@ -18,7 +18,13 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # ---------------------------------------------------------------------------
 # Core Django settings
 # ---------------------------------------------------------------------------
-DEBUG = os.environ.get("DJANGO_DEBUG", "false").lower() in ("1", "true", "yes")
+# Platform injects ENVIRONMENT=production; legacy uses DJANGO_DEBUG.
+_env = os.environ.get("ENVIRONMENT", "")
+DEBUG = (
+    _env != "production"
+    if _env
+    else os.environ.get("DJANGO_DEBUG", "false").lower() in ("1", "true", "yes")
+)
 
 
 def _is_serving_requests() -> bool:
@@ -37,18 +43,26 @@ def _is_serving_requests() -> bool:
 # otherwise CSRF tokens and signed cookies issued by one process break on
 # the next. In production we require it explicitly; for management commands
 # and tests we fall back to a process-random value.
-SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
+# Platform injects SECRET_KEY; legacy uses DJANGO_SECRET_KEY.
+SECRET_KEY = (
+    os.environ.get("SECRET_KEY", "")
+    or os.environ.get("DJANGO_SECRET_KEY", "")
+)
 if not SECRET_KEY:
     if not DEBUG and _is_serving_requests():
         sys.stderr.write(
-            "DJANGO_SECRET_KEY must be set in production. "
+            "SECRET_KEY (or DJANGO_SECRET_KEY) must be set in production. "
             "Generate one with: python -c 'import secrets; print(secrets.token_urlsafe(64))'\n"
         )
         sys.exit(1)
     SECRET_KEY = secrets.token_urlsafe(48)
+
+# Platform injects ALLOWED_HOSTS; legacy uses DJANGO_ALLOWED_HOSTS.
 ALLOWED_HOSTS = [
     h.strip()
-    for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "*").split(",")
+    for h in os.environ.get(
+        "ALLOWED_HOSTS", os.environ.get("DJANGO_ALLOWED_HOSTS", "*")
+    ).split(",")
     if h.strip()
 ]
 
@@ -167,13 +181,18 @@ SESSION_COOKIE_SAMESITE = "Lax"
 SESSION_COOKIE_AGE = 86_400  # match legacy 24h session TTL
 
 # Trust the Vite dev origin for CSRF when running split dev servers.
+# Platform may inject CSRF_TRUSTED_ORIGINS and/or FRONTEND_URL.
 CSRF_TRUSTED_ORIGINS = [
     o.strip()
     for o in os.environ.get(
-        "CSRF_TRUSTED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"
+        "CSRF_TRUSTED_ORIGINS",
+        "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000",
     ).split(",")
     if o.strip()
 ]
+_frontend_url = os.environ.get("FRONTEND_URL", "")
+if _frontend_url and _frontend_url not in CSRF_TRUSTED_ORIGINS:
+    CSRF_TRUSTED_ORIGINS.append(_frontend_url)
 
 # Disable Django's login URL redirect — the SPA owns /login.
 LOGIN_URL = "/login"
@@ -194,6 +213,7 @@ STATICFILES_DIRS = [
 # ---------------------------------------------------------------------------
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
+        "core.auth.InternalServiceAuthentication",
         "core.auth.BearerTokenAuthentication",
         "rest_framework.authentication.SessionAuthentication",
     ],

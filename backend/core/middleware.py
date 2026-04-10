@@ -55,7 +55,11 @@ _ALLOWED_HEADERS = "Authorization, X-CSRFToken, Content-Type"
 
 
 def _allowed_origins() -> set[str]:
-    raw = os.environ.get("CORS_ORIGINS", "").strip()
+    # Platform injects CORS_ALLOWED_ORIGINS; legacy uses CORS_ORIGINS.
+    raw = (
+        os.environ.get("CORS_ORIGINS", "")
+        or os.environ.get("CORS_ALLOWED_ORIGINS", "")
+    ).strip()
     if not raw:
         return set()
     return {o.strip() for o in raw.split(",") if o.strip()}
