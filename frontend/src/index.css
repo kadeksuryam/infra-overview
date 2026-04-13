@@ -2,48 +2,77 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Theme variables — driven by data-theme="dark" | "light" on <html>. */
+/* Theme tokens only — exact values from legacy app/static/style.css.
+   Component styles live in their .tsx files via Tailwind utility classes. */
+:root {
+  --radius: 6px;
+  --radius-lg: 10px;
+  --radius-pill: 12px;
+}
+
 :root,
 :root[data-theme="dark"] {
-  --bg: #0b0d12;
-  --surface: #141821;
-  --border: #232938;
-  --text: #e6e8ee;
-  --text-muted: #8a92a3;
-  --accent: #4f7cff;
-  --green: #2fb478;
-  --red: #ef4b5b;
-  --yellow: #f2b134;
+  --bg: #0d1117;
+  --surface: #161b22;
+  --surface-hover: #1c2128;
+  --border: #30363d;
+  --text: #e6edf3;
+  --text-muted: #8b949e;
+  --accent: #58a6ff;
+  --green: #3fb950;
+  --red: #f85149;
+  --yellow: #d29922;
+  --purple: #bc8cff;
+  --text-secondary: #c9d1d9;
+  --shadow: rgba(0, 0, 0, 0.5);
 }
 
 :root[data-theme="light"] {
-  --bg: #f7f8fb;
+  --bg: #f6f8fa;
   --surface: #ffffff;
-  --border: #e3e6ee;
-  --text: #1a1d24;
-  --text-muted: #5a6275;
-  --accent: #2253db;
-  --green: #1f9b65;
-  --red: #cf2536;
-  --yellow: #c98209;
+  --surface-hover: #f3f4f6;
+  --border: #d0d7de;
+  --text: #1f2328;
+  --text-muted: #656d76;
+  --accent: #0969da;
+  --green: #1a7f37;
+  --red: #cf222e;
+  --yellow: #9a6700;
+  --purple: #8250df;
+  --text-secondary: #424a53;
+  --shadow: rgba(0, 0, 0, 0.12);
+}
+
+/* Base reset */
+*,
+*::before,
+*::after {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
 }
 
 body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial,
+    sans-serif;
   background: var(--bg);
   color: var(--text);
-  font-family: system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
-  margin: 0;
-}
-
-* {
-  box-sizing: border-box;
+  line-height: 1.6;
+  font-size: 0.9375rem;
 }
 
 a {
   color: var(--accent);
   text-decoration: none;
 }
-
 a:hover {
   text-decoration: underline;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+  }
 }
