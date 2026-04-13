@@ -1,11 +1,14 @@
 /**
- * TanStack Query hooks for every read endpoint, plus a small set of
- * mutation helpers used by the settings UI.
+ * TanStack React Query v5 hooks — follows the query key factory pattern
+ * recommended by TkDodo (maintainer). Each domain has a `keys` factory
+ * so invalidation is type-safe and hierarchical.
  *
- * Query keys are stable arrays so React Query can deduplicate and
- * invalidate by prefix.
+ * Mutations use `onSettled` (not `onSuccess`) for invalidation so the
+ * cache resynchronises even on error. Toast feedback is integrated via
+ * sonner.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 
 import { api } from "./client";
 import type {
@@ -27,11 +30,63 @@ import type {
   TrendResult,
 } from "@/types";
 
-// ---- Public health/sync ------------------------------------------------
+// ---------------------------------------------------------------------------
+// Query key factories — hierarchical, type-safe invalidation
+// ---------------------------------------------------------------------------
+
+export const keys = {
+  health: ["health"] as const,
+  syncStatus: ["sync-status"] as const,
+
+  customers: {
+    all: ["customers"] as const,
+    list: () => [...keys.customers.all, "list"] as const,
+    detail: (slug: string) => [...keys.customers.all, "detail", slug] as const,
+  },
+
+  servers: {
+    all: ["servers"] as const,
+    list: (filters: Record<string, string>) =>
+      [...keys.servers.all, "list", filters] as const,
+    detail: (hostname: string) =>
+      [...keys.servers.all, "detail", hostname] as const,
+  },
+
+  providers: ["providers"] as const,
+  optimizations: (filters: Record<string, string>) =>
+    ["optimizations", filters] as const,
+  trends: (hostname?: string, alertOnly?: boolean) =>
+    ["trends", hostname, alertOnly] as const,
+
+  admin: {
+    customers: {
+      all: ["admin", "customers"] as const,
+    },
+    providers: {
+      all: ["admin", "providers"] as const,
+    },
+    staticHosts: {
+      all: ["admin", "static-hosts"] as const,
+    },
+    externalServices: {
+      all: ["admin", "external-services"] as const,
+    },
+    costOverrides: {
+      all: ["admin", "cost-overrides"] as const,
+    },
+    serverTypes: {
+      all: ["admin", "server-types"] as const,
+    },
+  },
+};
+
+// ---------------------------------------------------------------------------
+// Public health / sync
+// ---------------------------------------------------------------------------
 
 export function useHealth() {
   return useQuery({
-    queryKey: ["health"],
+    queryKey: keys.health,
     queryFn: () => api.get<HealthResponse>("/api/v1/health"),
     refetchInterval: 30_000,
   });
@@ -39,17 +94,19 @@ export function useHealth() {
 
 export function useSyncStatus(opts?: { refetchInterval?: number | false }) {
   return useQuery({
-    queryKey: ["sync-status"],
+    queryKey: keys.syncStatus,
     queryFn: () => api.get<SyncStatusResponse>("/api/v1/sync-status"),
     refetchInterval: opts?.refetchInterval ?? false,
   });
 }
 
-// ---- Customers ---------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Customers
+// ---------------------------------------------------------------------------
 
 export function useCustomers() {
   return useQuery({
-    queryKey: ["customers"],
+    queryKey: keys.customers.list(),
     queryFn: () => api.get<Page<CustomerSummary>>("/api/v1/customers?limit=200"),
     refetchInterval: 60_000,
   });
@@ -57,35 +114,39 @@ export function useCustomers() {
 
 export function useCustomer(slug: string | undefined) {
   return useQuery({
-    queryKey: ["customer", slug],
+    queryKey: keys.customers.detail(slug ?? ""),
     queryFn: () => api.get<CustomerDetail>(`/api/v1/customers/${slug}`),
     enabled: !!slug,
   });
 }
 
-// ---- Servers -----------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Servers
+// ---------------------------------------------------------------------------
 
 export function useServers(filters: Record<string, string> = {}) {
   const search = new URLSearchParams({ limit: "200", ...filters }).toString();
   return useQuery({
-    queryKey: ["servers", filters],
+    queryKey: keys.servers.list(filters),
     queryFn: () => api.get<Page<ServerWithContext>>(`/api/v1/servers?${search}`),
   });
 }
 
 export function useServer(hostname: string | undefined) {
   return useQuery({
-    queryKey: ["server", hostname],
+    queryKey: keys.servers.detail(hostname ?? ""),
     queryFn: () => api.get<ServerDetail>(`/api/v1/servers/${hostname}`),
     enabled: !!hostname,
   });
 }
 
-// ---- Providers / resources / services / search / optimizations / trends ----
+// ---------------------------------------------------------------------------
+// Providers / optimizations / trends
+// ---------------------------------------------------------------------------
 
 export function useProviders() {
   return useQuery({
-    queryKey: ["providers"],
+    queryKey: keys.providers,
     queryFn: () => api.get<ProviderStats[]>("/api/v1/providers"),
   });
 }
@@ -93,8 +154,11 @@ export function useProviders() {
 export function useOptimizations(filters: Record<string, string> = {}) {
   const search = new URLSearchParams({ limit: "200", ...filters }).toString();
   return useQuery({
-    queryKey: ["optimizations", filters],
-    queryFn: () => api.get<Page<OptimizationSuggestion>>(`/api/v1/optimizations?${search}`),
+    queryKey: keys.optimizations(filters),
+    queryFn: () =>
+      api.get<Page<OptimizationSuggestion>>(
+        `/api/v1/optimizations?${search}`,
+      ),
   });
 }
 
@@ -103,30 +167,35 @@ export function useTrends(hostname?: string, alertOnly = false) {
   if (hostname) params.set("hostname", hostname);
   if (alertOnly) params.set("alert_only", "true");
   return useQuery({
-    queryKey: ["trends", hostname, alertOnly],
-    queryFn: () => api.get<Page<TrendResult>>(`/api/v1/trends?${params.toString()}`),
+    queryKey: keys.trends(hostname, alertOnly),
+    queryFn: () =>
+      api.get<Page<TrendResult>>(`/api/v1/trends?${params.toString()}`),
   });
 }
 
-// ---- Refresh trigger ---------------------------------------------------
+// ---------------------------------------------------------------------------
+// Refresh trigger
+// ---------------------------------------------------------------------------
 
 export function useRefresh() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: () => api.post<{ status: string }>("/api/v1/refresh"),
-    onSuccess: () => {
-      // Bump the sync status query so the polling indicator picks up
-      qc.invalidateQueries({ queryKey: ["sync-status"] });
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: keys.syncStatus });
     },
   });
 }
 
-// ---- Admin: customers --------------------------------------------------
+// ---------------------------------------------------------------------------
+// Admin: customers
+// ---------------------------------------------------------------------------
 
 export function useAdminCustomers() {
   return useQuery({
-    queryKey: ["admin", "customers"],
-    queryFn: () => api.get<{ items: AdminCustomer[] }>("/api/v1/admin/customers"),
+    queryKey: keys.admin.customers.all,
+    queryFn: () =>
+      api.get<{ items: AdminCustomer[] }>("/api/v1/admin/customers"),
   });
 }
 
@@ -135,7 +204,11 @@ export function useCreateAdminCustomer() {
   return useMutation({
     mutationFn: (body: Partial<AdminCustomer> & Record<string, unknown>) =>
       api.post<{ id: number }>("/api/v1/admin/customers", body),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "customers"] }),
+    onSuccess: () => toast.success("Customer created"),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: keys.admin.customers.all });
+      qc.invalidateQueries({ queryKey: keys.customers.all });
+    },
   });
 }
 
@@ -144,25 +217,36 @@ export function useUpdateAdminCustomer() {
   return useMutation({
     mutationFn: ({ id, body }: { id: number; body: Record<string, unknown> }) =>
       api.put<AdminCustomer>(`/api/v1/admin/customers/${id}`, body),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "customers"] }),
+    onSuccess: () => toast.success("Customer updated"),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: keys.admin.customers.all });
+      qc.invalidateQueries({ queryKey: keys.customers.all });
+    },
   });
 }
-
 
 export function useDeleteAdminCustomer() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: number) => api.delete<void>(`/api/v1/admin/customers/${id}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "customers"] }),
+    mutationFn: (id: number) =>
+      api.delete<void>(`/api/v1/admin/customers/${id}`),
+    onSuccess: () => toast.success("Customer deleted"),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: keys.admin.customers.all });
+      qc.invalidateQueries({ queryKey: keys.customers.all });
+    },
   });
 }
 
-// ---- Admin: providers --------------------------------------------------
+// ---------------------------------------------------------------------------
+// Admin: providers
+// ---------------------------------------------------------------------------
 
 export function useAdminProviders() {
   return useQuery({
-    queryKey: ["admin", "providers"],
-    queryFn: () => api.get<{ items: AdminProvider[] }>("/api/v1/admin/providers"),
+    queryKey: keys.admin.providers.all,
+    queryFn: () =>
+      api.get<{ items: AdminProvider[] }>("/api/v1/admin/providers"),
   });
 }
 
@@ -171,7 +255,9 @@ export function useCreateAdminProvider() {
   return useMutation({
     mutationFn: (body: Record<string, unknown>) =>
       api.post<{ id: number }>("/api/v1/admin/providers", body),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "providers"] }),
+    onSuccess: () => toast.success("Provider created"),
+    onSettled: () =>
+      qc.invalidateQueries({ queryKey: keys.admin.providers.all }),
   });
 }
 
@@ -180,16 +266,20 @@ export function useUpdateAdminProvider() {
   return useMutation({
     mutationFn: ({ id, body }: { id: number; body: Record<string, unknown> }) =>
       api.put<{ id: number }>(`/api/v1/admin/providers/${id}`, body),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "providers"] }),
+    onSuccess: () => toast.success("Provider updated"),
+    onSettled: () =>
+      qc.invalidateQueries({ queryKey: keys.admin.providers.all }),
   });
 }
-
 
 export function useDeleteAdminProvider() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: number) => api.delete<void>(`/api/v1/admin/providers/${id}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "providers"] }),
+    mutationFn: (id: number) =>
+      api.delete<void>(`/api/v1/admin/providers/${id}`),
+    onSuccess: () => toast.success("Provider deleted"),
+    onSettled: () =>
+      qc.invalidateQueries({ queryKey: keys.admin.providers.all }),
   });
 }
 
@@ -200,6 +290,10 @@ export function useTestProvider() {
         "/api/v1/admin/providers/test",
         body,
       ),
+    onSuccess: (data) => {
+      if (data.ok) toast.success(data.message ?? "Connection OK");
+      else toast.error(data.error ?? "Connection failed");
+    },
   });
 }
 
@@ -207,19 +301,23 @@ export function useTriggerSync() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: () => api.post<{ status: string }>("/api/v1/admin/sync"),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["sync-status"] });
-      qc.invalidateQueries({ queryKey: ["customers"] });
+    onSuccess: () => toast.success("Sync triggered"),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: keys.syncStatus });
+      qc.invalidateQueries({ queryKey: keys.customers.all });
     },
   });
 }
 
-// ---- Admin: static hosts -----------------------------------------------
+// ---------------------------------------------------------------------------
+// Admin: static hosts
+// ---------------------------------------------------------------------------
 
 export function useAdminStaticHosts() {
   return useQuery({
-    queryKey: ["admin", "static-hosts"],
-    queryFn: () => api.get<{ items: AdminStaticHost[] }>("/api/v1/admin/static-hosts"),
+    queryKey: keys.admin.staticHosts.all,
+    queryFn: () =>
+      api.get<{ items: AdminStaticHost[] }>("/api/v1/admin/static-hosts"),
   });
 }
 
@@ -228,7 +326,9 @@ export function useCreateStaticHost() {
   return useMutation({
     mutationFn: (body: Partial<AdminStaticHost>) =>
       api.post<{ id: number }>("/api/v1/admin/static-hosts", body),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "static-hosts"] }),
+    onSuccess: () => toast.success("Static host created"),
+    onSettled: () =>
+      qc.invalidateQueries({ queryKey: keys.admin.staticHosts.all }),
   });
 }
 
@@ -237,26 +337,34 @@ export function useUpdateStaticHost() {
   return useMutation({
     mutationFn: ({ id, body }: { id: number; body: Partial<AdminStaticHost> }) =>
       api.put<AdminStaticHost>(`/api/v1/admin/static-hosts/${id}`, body),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "static-hosts"] }),
+    onSuccess: () => toast.success("Static host updated"),
+    onSettled: () =>
+      qc.invalidateQueries({ queryKey: keys.admin.staticHosts.all }),
   });
 }
-
 
 export function useDeleteStaticHost() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: number) => api.delete<void>(`/api/v1/admin/static-hosts/${id}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "static-hosts"] }),
+    mutationFn: (id: number) =>
+      api.delete<void>(`/api/v1/admin/static-hosts/${id}`),
+    onSuccess: () => toast.success("Static host deleted"),
+    onSettled: () =>
+      qc.invalidateQueries({ queryKey: keys.admin.staticHosts.all }),
   });
 }
 
-// ---- Admin: external services ------------------------------------------
+// ---------------------------------------------------------------------------
+// Admin: external services
+// ---------------------------------------------------------------------------
 
 export function useAdminExternalServices() {
   return useQuery({
-    queryKey: ["admin", "external-services"],
+    queryKey: keys.admin.externalServices.all,
     queryFn: () =>
-      api.get<{ items: AdminExternalService[] }>("/api/v1/admin/external-services"),
+      api.get<{ items: AdminExternalService[] }>(
+        "/api/v1/admin/external-services",
+      ),
   });
 }
 
@@ -265,8 +373,9 @@ export function useCreateExternalService() {
   return useMutation({
     mutationFn: (body: Partial<AdminExternalService>) =>
       api.post<{ id: number }>("/api/v1/admin/external-services", body),
-    onSuccess: () =>
-      qc.invalidateQueries({ queryKey: ["admin", "external-services"] }),
+    onSuccess: () => toast.success("External service created"),
+    onSettled: () =>
+      qc.invalidateQueries({ queryKey: keys.admin.externalServices.all }),
   });
 }
 
@@ -280,30 +389,38 @@ export function useUpdateExternalService() {
       id: number;
       body: Partial<AdminExternalService>;
     }) =>
-      api.put<AdminExternalService>(`/api/v1/admin/external-services/${id}`, body),
-    onSuccess: () =>
-      qc.invalidateQueries({ queryKey: ["admin", "external-services"] }),
+      api.put<AdminExternalService>(
+        `/api/v1/admin/external-services/${id}`,
+        body,
+      ),
+    onSuccess: () => toast.success("External service updated"),
+    onSettled: () =>
+      qc.invalidateQueries({ queryKey: keys.admin.externalServices.all }),
   });
 }
-
 
 export function useDeleteExternalService() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: number) =>
       api.delete<void>(`/api/v1/admin/external-services/${id}`),
-    onSuccess: () =>
-      qc.invalidateQueries({ queryKey: ["admin", "external-services"] }),
+    onSuccess: () => toast.success("External service deleted"),
+    onSettled: () =>
+      qc.invalidateQueries({ queryKey: keys.admin.externalServices.all }),
   });
 }
 
-// ---- Admin: cost overrides + server types ------------------------------
+// ---------------------------------------------------------------------------
+// Admin: cost overrides + server types
+// ---------------------------------------------------------------------------
 
 export function useCostOverrides() {
   return useQuery({
-    queryKey: ["admin", "cost-overrides"],
+    queryKey: keys.admin.costOverrides.all,
     queryFn: () =>
-      api.get<{ items: ServerCostOverride[] }>("/api/v1/admin/cost-overrides"),
+      api.get<{ items: ServerCostOverride[] }>(
+        "/api/v1/admin/cost-overrides",
+      ),
   });
 }
 
@@ -312,7 +429,9 @@ export function useUpsertCostOverride() {
   return useMutation({
     mutationFn: (body: ServerCostOverride) =>
       api.post<{ hostname: string }>("/api/v1/admin/cost-overrides", body),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "cost-overrides"] }),
+    onSuccess: () => toast.success("Cost override saved"),
+    onSettled: () =>
+      qc.invalidateQueries({ queryKey: keys.admin.costOverrides.all }),
   });
 }
 
@@ -321,13 +440,16 @@ export function useDeleteCostOverride() {
   return useMutation({
     mutationFn: (hostname: string) =>
       api.delete<void>(`/api/v1/admin/cost-overrides/${hostname}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "cost-overrides"] }),
+    onSuccess: () => toast.success("Cost override deleted"),
+    onSettled: () =>
+      qc.invalidateQueries({ queryKey: keys.admin.costOverrides.all }),
   });
 }
 
 export function useServerTypeCatalog() {
   return useQuery({
-    queryKey: ["admin", "server-types"],
-    queryFn: () => api.get<{ items: ServerTypeInfo[] }>("/api/v1/admin/server-types"),
+    queryKey: keys.admin.serverTypes.all,
+    queryFn: () =>
+      api.get<{ items: ServerTypeInfo[] }>("/api/v1/admin/server-types"),
   });
 }

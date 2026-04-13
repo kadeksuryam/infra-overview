@@ -8,7 +8,6 @@ import {
 } from "@/api/queries";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/Input";
-import { toast } from "sonner";
 import type { AdminCustomer } from "@/types";
 
 interface ProbeEndpoint {
@@ -129,16 +128,13 @@ export function CustomersTab() {
     try {
       if (editingId !== null) {
         await update.mutateAsync({ id: editingId, body });
-        toast.success(`Updated ${form.name}`);
       } else {
         await create.mutateAsync(body);
-        toast.success(`Created ${form.name}`);
       }
       cancel();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Save failed";
       setError(msg);
-      toast.error(msg);
     }
   }
 
@@ -414,8 +410,6 @@ export function CustomersTab() {
                     onClick={() => {
                       if (confirm(`Delete ${c.name}?`)) {
                         del.mutate(c.id, {
-                          onSuccess: () => toast.success(`Deleted ${c.name}`),
-                          onError: () => toast.error(`Delete failed`),
                         });
                       }
                     }}

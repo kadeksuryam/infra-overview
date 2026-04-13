@@ -11,7 +11,6 @@ import {
   useTriggerSync,
   useUpdateAdminProvider,
 } from "@/api/queries";
-import { toast } from "sonner";
 import type { AdminProvider } from "@/types";
 
 const PROVIDER_TYPES: { value: string; label: string; fields: string[] }[] = [
@@ -94,18 +93,15 @@ export function ProvidersTab() {
     try {
       if (editingId !== null) {
         await update.mutateAsync({ id: editingId, body });
-        toast.success(`Updated ${name}`);
       } else {
         // Create requires credentials
         body.credentials = filledCreds;
         await create.mutateAsync(body);
-        toast.success(`Created ${name}`);
       }
       cancel();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Save failed";
       setError(msg);
-      toast.error(msg);
     }
   }
 
@@ -117,8 +113,6 @@ export function ProvidersTab() {
           <Button
             onClick={() =>
               sync.mutate(undefined, {
-                onSuccess: () => toast.success("Sync triggered"),
-                onError: () => toast.error("Sync failed"),
               })
             }
           >
@@ -246,8 +240,6 @@ export function ProvidersTab() {
                     onClick={() => {
                       if (confirm(`Delete ${p.name}?`)) {
                         del.mutate(p.id, {
-                          onSuccess: () => toast.success(`Deleted ${p.name}`),
-                          onError: () => toast.error("Delete failed"),
                         });
                       }
                     }}

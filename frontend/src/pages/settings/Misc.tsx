@@ -21,7 +21,6 @@ import {
   useUpdateStaticHost,
   useUpsertCostOverride,
 } from "@/api/queries";
-import { toast } from "sonner";
 import { formatCost } from "@/lib/format";
 import type { AdminExternalService, AdminStaticHost } from "@/types";
 
@@ -103,14 +102,11 @@ export function StaticHostsTab() {
     try {
       if (editingId !== null) {
         await update.mutateAsync({ id: editingId, body });
-        toast.success(`Updated ${form.hostname}`);
       } else {
         await create.mutateAsync(body);
-        toast.success(`Created ${form.hostname}`);
       }
       cancel();
     } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : "Save failed");
     }
   }
 
@@ -201,8 +197,6 @@ export function StaticHostsTab() {
           onEdit: () => startEdit(h),
           onDelete: () =>
             del.mutate(h.id, {
-              onSuccess: () => toast.success(`Deleted ${h.hostname}`),
-              onError: () => toast.error("Delete failed"),
             }),
         }))}
       />
@@ -290,14 +284,11 @@ export function ExternalServicesTab() {
     try {
       if (editingId !== null) {
         await update.mutateAsync({ id: editingId, body });
-        toast.success(`Updated ${form.name}`);
       } else {
         await create.mutateAsync(body);
-        toast.success(`Created ${form.name}`);
       }
       cancel();
     } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : "Save failed");
     }
   }
 
@@ -386,8 +377,6 @@ export function ExternalServicesTab() {
           onEdit: () => startEdit(s),
           onDelete: () =>
             del.mutate(s.id, {
-              onSuccess: () => toast.success(`Deleted ${s.name}`),
-              onError: () => toast.error("Delete failed"),
             }),
         }))}
       />
@@ -467,12 +456,10 @@ export function CostOverridesTab() {
               cost_monthly_eur: Number(cost),
               note: note || null,
             });
-            toast.success(`Saved ${hostname}`);
             setHostname("");
             setCost("");
             setNote("");
           } catch (err: unknown) {
-            toast.error(err instanceof Error ? err.message : "Save failed");
           }
         }}
         className="rounded-lg border border-border bg-surface p-4 mb-3 grid grid-cols-3 gap-2"
@@ -516,8 +503,6 @@ export function CostOverridesTab() {
                     onClick={() => {
                       if (confirm(`Delete override for ${o.hostname}?`)) {
                         del.mutate(o.hostname, {
-                          onSuccess: () => toast.success("Deleted"),
-                          onError: () => toast.error("Delete failed"),
                         });
                       }
                     }}
