@@ -19,7 +19,6 @@ import type {
   OptimizationSuggestion,
   Page,
   ProviderStats,
-  SearchHit,
   ServerCostOverride,
   ServerDetail,
   ServerTypeInfo,
@@ -106,15 +105,6 @@ export function useTrends(hostname?: string, alertOnly = false) {
   return useQuery({
     queryKey: ["trends", hostname, alertOnly],
     queryFn: () => api.get<Page<TrendResult>>(`/api/v1/trends?${params.toString()}`),
-  });
-}
-
-export function useSearch(query: string) {
-  return useQuery({
-    queryKey: ["search", query],
-    queryFn: () =>
-      api.get<SearchHit[]>(`/api/v1/search?q=${encodeURIComponent(query)}`),
-    enabled: query.length >= 2,
   });
 }
 

@@ -1,6 +1,7 @@
 import { Link, useParams } from "react-router-dom";
 
 import { useCustomer } from "@/api/queries";
+import { ProviderBadge } from "@/components/ProviderBadge";
 import { StatusDot } from "@/components/StatusDot";
 import { formatCost } from "@/lib/format";
 
@@ -73,7 +74,7 @@ export function CustomerDetailPage() {
                       <td className="px-3 py-2">
                         <StatusDot status={s.status} />
                       </td>
-                      <td className="px-3 py-2 text-muted">{s.provider}</td>
+                      <td className="px-3 py-2"><ProviderBadge provider={s.provider} /></td>
                       <td className="px-3 py-2 text-muted">{s.server_type ?? "—"}</td>
                       <td className="px-3 py-2 text-right">
                         {formatCost(s.cost_monthly_eur)}

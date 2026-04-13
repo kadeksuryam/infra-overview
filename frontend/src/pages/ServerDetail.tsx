@@ -2,6 +2,7 @@ import { Link, useParams } from "react-router-dom";
 
 import { useServer } from "@/api/queries";
 import { Gauge } from "@/components/Gauge";
+import { ProviderBadge } from "@/components/ProviderBadge";
 import { StatusDot } from "@/components/StatusDot";
 import { formatBytes, formatCost, formatUptime } from "@/lib/format";
 
@@ -45,7 +46,10 @@ export function ServerDetailPage() {
           </div>
         </div>
         <dl className="grid grid-cols-2 sm:grid-cols-3 gap-x-6 gap-y-2 text-sm">
-          <Field label="Provider" value={s.provider} />
+          <div>
+            <dt className="text-xs uppercase text-muted">Provider</dt>
+            <dd className="mt-0.5"><ProviderBadge provider={s.provider} /></dd>
+          </div>
           <Field label="Type" value={s.server_type} />
           <Field label="Cost" value={formatCost(s.cost_monthly_eur)} />
           <Field label="CPU" value={s.cpu_cores ? `${s.cpu_cores} cores` : "—"} />

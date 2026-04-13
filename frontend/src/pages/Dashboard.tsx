@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { useCustomers, useProviders, useServers } from "@/api/queries";
+import { ProviderBadge } from "@/components/ProviderBadge";
 import { StatusDot } from "@/components/StatusDot";
 import { formatCost } from "@/lib/format";
 
@@ -109,12 +110,7 @@ export function DashboardPage() {
               </div>
               <div className="flex flex-wrap gap-1 mt-2">
                 {c.providers.map((p) => (
-                  <span
-                    key={p}
-                    className="text-xs rounded bg-bg px-1.5 py-0.5 text-muted border border-border"
-                  >
-                    {p}
-                  </span>
+                  <ProviderBadge key={p} provider={p} />
                 ))}
               </div>
             </Link>
@@ -130,7 +126,9 @@ export function DashboardPage() {
                 className="rounded-lg border border-border bg-surface"
               >
                 <div className="flex items-center justify-between border-b border-border px-4 py-3">
-                  <h2 className="font-semibold">{p.provider}</h2>
+                  <h2 className="font-semibold flex items-center gap-2">
+                    <ProviderBadge provider={p.provider} />
+                  </h2>
                   <span className="text-sm text-muted">
                     {p.server_count} servers · {p.resource_count} resources
                   </span>

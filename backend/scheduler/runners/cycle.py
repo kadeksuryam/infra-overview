@@ -72,7 +72,7 @@ def _sanitize_error(msg: str) -> str:
 
 def run_cycle() -> None:
     """Run a single full collection cycle. Used by:
-      - the `run_scheduler` management command (CLI / docker-compose loop)
+      - the `run_scheduler` management command (platform worker loop)
       - the /api/v1/refresh endpoint (via `run_cycle_async`)
     """
     if not _in_process_lock.acquire(blocking=False):

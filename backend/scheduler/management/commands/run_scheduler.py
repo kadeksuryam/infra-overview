@@ -1,11 +1,8 @@
 """Run a single scheduler cycle.
 
 Invoked by:
-- A docker-compose `scheduler` service in a `while true; ...; sleep 300; done`
-  loop (matches the legacy `POLL_INTERVAL_SECONDS` semantics without
-  introducing Celery / a broker)
-- ad-hoc CLI runs for debugging: `python manage.py run_scheduler`
-- the integration test in tests/test_scheduler_cycle.py
+- The platform worker (service.yaml `worker.start`) in a sleep loop
+- ad-hoc CLI runs: `python manage.py run_scheduler`
 """
 from __future__ import annotations
 
