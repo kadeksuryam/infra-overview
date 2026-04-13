@@ -68,6 +68,11 @@ a {
 a:hover {
   text-decoration: underline;
 }
+/* Buttons and nav links override the global underline */
+button:hover,
+a[class]:hover {
+  text-decoration: none;
+}
 
 @media (prefers-reduced-motion: reduce) {
   *,
