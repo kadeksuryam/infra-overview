@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 
 import { useCustomers, useProviders, useServers } from "@/api/queries";
 import { Button } from "@/components/Button";
+import { Input } from "@/components/Input";
 import { ProviderBadge } from "@/components/ProviderBadge";
 import { StatusDot } from "@/components/StatusDot";
 import { formatCost } from "@/lib/format";
@@ -75,11 +76,11 @@ export function DashboardPage() {
             </button>
           ))}
         </div>
-        <input
+        <Input
           value={filter}
-          onChange={(e) => setFilter(e.target.value)}
+          onValueChange={setFilter}
           placeholder="Filter…"
-          className="ml-auto rounded border border-border bg-surface px-2.5 py-1.5 text-[0.8125rem] text-text focus:outline-none focus:border-accent transition-colors duration-150"
+          className="ml-auto !w-auto max-w-[250px]"
         />
         <Button
           onClick={() => {

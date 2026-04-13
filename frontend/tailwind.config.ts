@@ -44,6 +44,8 @@ export default {
       },
       fontSize: {
         "2xs": "0.6875rem", // 11px — legacy stat-label, badge, table-header
+        ui: "0.8125rem",    // 13px — legacy body/table/button/form standard
+        xs: "0.75rem",      // 12px — legacy muted labels, timestamps
       },
     },
   },

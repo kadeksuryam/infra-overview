@@ -1,9 +1,10 @@
-import { Button } from "@/components/Button";
 /**
  * StaticHosts, ExternalServices, ServerTypes (read-only), CostOverrides.
  * Each tab supports add + edit + delete (cost overrides via upsert).
  */
 import { useState } from "react";
+import { Button } from "@/components/Button";
+import { Input, Select } from "@/components/Input";
 
 import {
   useAdminCustomers,
@@ -132,7 +133,7 @@ export function StaticHostsTab() {
           <Input
             label="Hostname"
             value={form.hostname}
-            onChange={(v) => setForm({ ...form, hostname: v })}
+            onValueChange={(v) => setForm({ ...form, hostname: v })}
             required
           />
           <CustomerSelect
@@ -143,30 +144,30 @@ export function StaticHostsTab() {
           <Input
             label="Project"
             value={form.project}
-            onChange={(v) => setForm({ ...form, project: v })}
+            onValueChange={(v) => setForm({ ...form, project: v })}
             required
           />
           <Input
             label="Environment"
             value={form.environment}
-            onChange={(v) => setForm({ ...form, environment: v })}
+            onValueChange={(v) => setForm({ ...form, environment: v })}
             required
           />
           <Input
             label="Provider"
             value={form.provider}
-            onChange={(v) => setForm({ ...form, provider: v })}
+            onValueChange={(v) => setForm({ ...form, provider: v })}
             required
           />
           <Input
             label="IP"
             value={form.ip}
-            onChange={(v) => setForm({ ...form, ip: v })}
+            onValueChange={(v) => setForm({ ...form, ip: v })}
           />
           <Input
             label="Cost (€/mo)"
             value={form.cost_monthly}
-            onChange={(v) => setForm({ ...form, cost_monthly: v })}
+            onValueChange={(v) => setForm({ ...form, cost_monthly: v })}
           />
           <div className="col-span-2 flex justify-end gap-2">
             <Button
@@ -325,35 +326,35 @@ export function ExternalServicesTab() {
           <Input
             label="Project"
             value={form.project}
-            onChange={(v) => setForm({ ...form, project: v })}
+            onValueChange={(v) => setForm({ ...form, project: v })}
             required
           />
           <Input
             label="Platform"
             value={form.platform}
-            onChange={(v) => setForm({ ...form, platform: v })}
+            onValueChange={(v) => setForm({ ...form, platform: v })}
             required
           />
           <Input
             label="Name"
             value={form.name}
-            onChange={(v) => setForm({ ...form, name: v })}
+            onValueChange={(v) => setForm({ ...form, name: v })}
             required
           />
           <Input
             label="Description"
             value={form.description}
-            onChange={(v) => setForm({ ...form, description: v })}
+            onValueChange={(v) => setForm({ ...form, description: v })}
           />
           <Input
             label="URL"
             value={form.url}
-            onChange={(v) => setForm({ ...form, url: v })}
+            onValueChange={(v) => setForm({ ...form, url: v })}
           />
           <Input
             label="Cost (€/mo)"
             value={form.cost_monthly_eur}
-            onChange={(v) => setForm({ ...form, cost_monthly_eur: v })}
+            onValueChange={(v) => setForm({ ...form, cost_monthly_eur: v })}
           />
           <div className="col-span-2 flex justify-end gap-2">
             <Button
@@ -479,9 +480,9 @@ export function CostOverridesTab() {
         }}
         className="rounded-lg border border-border bg-surface p-4 mb-3 grid grid-cols-3 gap-2"
       >
-        <Input label="Hostname" value={hostname} onChange={setHostname} required />
-        <Input label="Cost (€/mo)" value={cost} onChange={setCost} required />
-        <Input label="Note" value={note} onChange={setNote} />
+        <Input label="Hostname" value={hostname} onValueChange={setHostname} required />
+        <Input label="Cost (€/mo)" value={cost} onValueChange={setCost} required />
+        <Input label="Note" value={note} onValueChange={setNote} />
         <div className="col-span-3 flex justify-end">
           <Button
             type="submit"
@@ -560,30 +561,6 @@ function SectionHeader({
   );
 }
 
-function Input({
-  label,
-  value,
-  onChange,
-  required,
-}: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  required?: boolean;
-}) {
-  return (
-    <label className="block text-sm">
-      <span className="text-xs uppercase text-muted">{label}</span>
-      <input
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        required={required}
-        className="mt-0.5 w-full rounded border border-border bg-bg px-3 py-2"
-      />
-    </label>
-  );
-}
-
 function CustomerSelect({
   value,
   customers,
@@ -594,21 +571,14 @@ function CustomerSelect({
   onChange: (v: string) => void;
 }) {
   return (
-    <label className="block text-sm">
-      <span className="text-xs uppercase text-muted">Customer</span>
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="mt-0.5 w-full rounded border border-border bg-bg px-3 py-2"
-      >
-        <option value="">— No customer —</option>
-        {customers.map((c) => (
-          <option key={c.slug} value={c.slug}>
-            {c.name} ({c.slug})
-          </option>
-        ))}
-      </select>
-    </label>
+    <Select label="Customer" value={value} onValueChange={onChange}>
+      <option value="">— No customer —</option>
+      {customers.map((c) => (
+        <option key={c.slug} value={c.slug}>
+          {c.name} ({c.slug})
+        </option>
+      ))}
+    </Select>
   );
 }
 

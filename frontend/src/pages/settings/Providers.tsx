@@ -1,5 +1,6 @@
-import { Button } from "@/components/Button";
 import { useState } from "react";
+import { Button } from "@/components/Button";
+import { Input, Select } from "@/components/Input";
 
 import {
   useAdminCustomers,
@@ -138,32 +139,32 @@ export function ProvidersTab() {
           <h3 className="font-semibold text-sm">
             {editingId ? "Edit provider" : "Add provider"}
           </h3>
-          <select
+          <Select
+            label="Type"
             value={type}
             onChange={(e) => {
               setType(e.target.value);
               setCreds({});
             }}
             disabled={editingId !== null}
-            className="w-full rounded border border-border bg-bg px-3 py-2 disabled:opacity-50"
           >
             {PROVIDER_TYPES.map((p) => (
               <option key={p.value} value={p.value}>
                 {p.label}
               </option>
             ))}
-          </select>
-          <input
+          </Select>
+          <Input
+            label="Name"
             value={name}
-            onChange={(e) => setName(e.target.value)}
+            onValueChange={setName}
             placeholder="Name"
             required
-            className="w-full rounded border border-border bg-bg px-3 py-2"
           />
-          <select
+          <Select
+            label="Customer"
             value={customerSlug}
-            onChange={(e) => setCustomerSlug(e.target.value)}
-            className="w-full rounded border border-border bg-bg px-3 py-2"
+            onValueChange={setCustomerSlug}
           >
             <option value="">— No customer —</option>
             {(customers.data?.items ?? []).map((c) => (
@@ -171,15 +172,16 @@ export function ProvidersTab() {
                 {c.name} ({c.slug})
               </option>
             ))}
-          </select>
+          </Select>
           {def.fields.map((f) => (
-            <input
+            <Input
               key={f}
+              label={f}
               type={_isSecret(f) ? "password" : "text"}
               value={creds[f] ?? ""}
-              onChange={(e) => setCreds({ ...creds, [f]: e.target.value })}
-              placeholder={editingId && _isSecret(f) ? `${f} (unchanged)` : f}
-              className="w-full rounded border border-border bg-bg px-3 py-2 font-mono"
+              onValueChange={(v) => setCreds({ ...creds, [f]: v })}
+              placeholder={editingId && _isSecret(f) ? `(unchanged)` : undefined}
+              mono
             />
           ))}
           {error && <div className="text-red text-sm">{error}</div>}

@@ -1,4 +1,3 @@
-import { Button } from "@/components/Button";
 import { useState } from "react";
 
 import {
@@ -7,6 +6,8 @@ import {
   useDeleteAdminCustomer,
   useUpdateAdminCustomer,
 } from "@/api/queries";
+import { Button } from "@/components/Button";
+import { Input, Select } from "@/components/Input";
 import { useToast } from "@/components/Toast";
 import type { AdminCustomer } from "@/types";
 
@@ -294,19 +295,19 @@ export function CustomersTab() {
                     <label className="block text-xs uppercase text-muted">
                       Module
                     </label>
-                    <select
+                    <Select
+                      label="Module"
                       value={ep.module}
                       onChange={(e) =>
                         updateEndpoint(idx, {
                           module: e.target.value as ProbeEndpoint["module"],
                         })
                       }
-                      className="mt-0.5 w-full rounded border border-border bg-bg px-2 py-2 text-sm"
                     >
                       <option value="http_2xx">http_2xx</option>
                       <option value="tcp_connect">tcp_connect</option>
                       <option value="icmp">icmp</option>
-                    </select>
+                    </Select>
                   </div>
                   <div className="col-span-2">
                     <Field
@@ -433,12 +434,13 @@ export function CustomersTab() {
   );
 }
 
+/** Thin wrapper around shared Input — keeps form JSX short by using onValueChange. */
 function Field({
   label,
   value,
   onChange,
   required,
-  type = "text",
+  type,
   mono,
   placeholder,
 }: {
@@ -451,19 +453,14 @@ function Field({
   placeholder?: string;
 }) {
   return (
-    <label className="block text-sm">
-      <span className="text-xs uppercase text-muted">{label}</span>
-      <input
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        required={required}
-        type={type}
-        placeholder={placeholder}
-        className={
-          "mt-0.5 w-full rounded border border-border bg-bg px-3 py-2 " +
-          (mono ? "font-mono" : "")
-        }
-      />
-    </label>
+    <Input
+      label={label}
+      value={value}
+      onValueChange={onChange}
+      required={required}
+      type={type}
+      mono={mono}
+      placeholder={placeholder}
+    />
   );
 }

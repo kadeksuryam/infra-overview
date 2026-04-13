@@ -5,6 +5,7 @@
  * error message, plus logs the full stack to the console for debugging.
  */
 import { Component, ErrorInfo, ReactNode } from "react";
+import { Button } from "./Button";
 
 interface Props {
   children: ReactNode;
@@ -44,20 +45,12 @@ export class ErrorBoundary extends Component<Props, State> {
               Full stack trace logged to the browser console.
             </p>
             <div className="flex gap-2">
-              <button
-                onClick={() => {
-                  this.setState({ error: null });
-                }}
-                className="rounded border border-border px-3 py-2 text-sm"
-              >
+              <Button onClick={() => this.setState({ error: null })}>
                 Try again
-              </button>
-              <button
-                onClick={() => window.location.reload()}
-                className="rounded bg-accent px-3 py-2 text-white text-sm font-medium"
-              >
+              </Button>
+              <Button variant="primary" onClick={() => window.location.reload()}>
                 Reload page
-              </button>
+              </Button>
             </div>
           </div>
         </div>
