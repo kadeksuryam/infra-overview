@@ -1,17 +1,7 @@
-import { useState } from "react";
+/** Providers settings tab — pure view, logic in useProviderForm. */
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/Input";
-
-import {
-  useAdminCustomers,
-  useAdminProviders,
-  useCreateAdminProvider,
-  useDeleteAdminProvider,
-  useTestProvider,
-  useTriggerSync,
-  useUpdateAdminProvider,
-} from "@/api/queries";
-import type { AdminProvider } from "@/types";
+import { useProviderForm } from "@/hooks/useProviderForm";
 
 const PROVIDER_TYPES: { value: string; label: string; fields: string[] }[] = [
   { value: "hetzner_cloud", label: "Hetzner Cloud", fields: ["token"] },
@@ -19,182 +9,68 @@ const PROVIDER_TYPES: { value: string; label: string; fields: string[] }[] = [
   { value: "cloudflare", label: "Cloudflare", fields: ["api_token", "account_id"] },
 ];
 
-function _isSecret(field: string): boolean {
-  return (
-    field.includes("token") || field.includes("password") || field === "api_token"
-  );
+function isSecret(field: string): boolean {
+  return field.includes("token") || field.includes("password") || field === "api_token";
 }
 
 export function ProvidersTab() {
-  const list = useAdminProviders();
-  const customers = useAdminCustomers();
-  const create = useCreateAdminProvider();
-  const update = useUpdateAdminProvider();
-  const del = useDeleteAdminProvider();
-  const test = useTestProvider();
-  const sync = useTriggerSync();
-
-  const [editingId, setEditingId] = useState<number | null>(null);
-  const [adding, setAdding] = useState(false);
-  const [type, setType] = useState("hetzner_cloud");
-  const [name, setName] = useState("");
-  const [customerSlug, setCustomerSlug] = useState("");
-  const [creds, setCreds] = useState<Record<string, string>>({});
-  const [error, setError] = useState<string | null>(null);
-
-  const def = PROVIDER_TYPES.find((p) => p.value === type)!;
-  const showForm = adding || editingId !== null;
-
-  function startAdd() {
-    setType("hetzner_cloud");
-    setName("");
-    setCustomerSlug("");
-    setCreds({});
-    setAdding(true);
-    setEditingId(null);
-    setError(null);
-    test.reset();
-  }
-
-  function startEdit(p: AdminProvider) {
-    setType(p.type);
-    setName(p.name);
-    setCustomerSlug(p.customer_slug ?? "");
-    setCreds({}); // Empty credentials in edit mode = "leave unchanged"
-    setEditingId(p.id);
-    setAdding(false);
-    setError(null);
-    test.reset();
-  }
-
-  function cancel() {
-    setAdding(false);
-    setEditingId(null);
-    setError(null);
-    test.reset();
-  }
-
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
-    const body: Record<string, unknown> = {
-      type,
-      name: name.trim(),
-      customer_slug: customerSlug || null,
-    };
-    // Only send credentials if any field is filled — empty in edit mode
-    // means "preserve existing encrypted blob".
-    const filledCreds = Object.fromEntries(
-      Object.entries(creds).filter(([, v]) => v.trim()),
-    );
-    if (Object.keys(filledCreds).length > 0) {
-      body.credentials = filledCreds;
-    }
-    try {
-      if (editingId !== null) {
-        await update.mutateAsync({ id: editingId, body });
-      } else {
-        // Create requires credentials
-        body.credentials = filledCreds;
-        await create.mutateAsync(body);
-      }
-      cancel();
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Save failed";
-      setError(msg);
-    }
-  }
+  const p = useProviderForm();
+  const def = PROVIDER_TYPES.find((t) => t.value === p.form.type)!;
 
   return (
     <section>
       <div className="flex items-center justify-between mb-3">
         <h2 className="font-semibold">Providers</h2>
         <div className="flex gap-2">
-          <Button
-            onClick={() =>
-              sync.mutate(undefined, {
-              })
-            }
-          >
-            Sync now
-          </Button>
-          <Button onClick={() => (showForm ? cancel() : startAdd())}>
-            {showForm ? "Cancel" : "+ Add"}
-          </Button>
+          <Button variant="outline" onClick={() => p.sync.mutate()}>Sync now</Button>
+          <Button variant="outline" onClick={p.toggle}>{p.isOpen ? "Cancel" : "+ Add"}</Button>
         </div>
       </div>
 
-      {showForm && (
-        <form
-          onSubmit={submit}
-          className="rounded-lg border border-border bg-surface p-4 mb-3 space-y-2"
-        >
-          <h3 className="font-semibold text-sm">
-            {editingId ? "Edit provider" : "Add provider"}
-          </h3>
+      {p.isOpen && (
+        <form onSubmit={p.submit} className="rounded border border-border bg-surface p-4 mb-3 space-y-2">
+          <h3 className="font-semibold text-ui">{p.isEditing ? "Edit provider" : "Add provider"}</h3>
           <Select
             label="Type"
-            value={type}
-            onChange={(e) => {
-              setType(e.target.value);
-              setCreds({});
-            }}
-            disabled={editingId !== null}
+            value={p.form.type}
+            onChange={(e) => p.setForm({ ...p.form, type: e.target.value, creds: {} })}
+            disabled={p.isEditing}
           >
-            {PROVIDER_TYPES.map((p) => (
-              <option key={p.value} value={p.value}>
-                {p.label}
-              </option>
+            {PROVIDER_TYPES.map((t) => (
+              <option key={t.value} value={t.value}>{t.label}</option>
             ))}
           </Select>
-          <Input
-            label="Name"
-            value={name}
-            onValueChange={setName}
-            placeholder="Name"
-            required
-          />
-          <Select
-            label="Customer"
-            value={customerSlug}
-            onValueChange={setCustomerSlug}
-          >
+          <Input label="Name" value={p.form.name} onValueChange={(v) => p.setForm({ ...p.form, name: v })} required />
+          <Select label="Customer" value={p.form.customerSlug} onValueChange={(v) => p.setForm({ ...p.form, customerSlug: v })}>
             <option value="">— No customer —</option>
-            {(customers.data?.items ?? []).map((c) => (
-              <option key={c.slug} value={c.slug}>
-                {c.name} ({c.slug})
-              </option>
+            {(p.customers.data?.items ?? []).map((c) => (
+              <option key={c.slug} value={c.slug}>{c.name} ({c.slug})</option>
             ))}
           </Select>
           {def.fields.map((f) => (
             <Input
               key={f}
               label={f}
-              type={_isSecret(f) ? "password" : "text"}
-              value={creds[f] ?? ""}
-              onValueChange={(v) => setCreds({ ...creds, [f]: v })}
-              placeholder={editingId && _isSecret(f) ? `(unchanged)` : undefined}
+              type={isSecret(f) ? "password" : "text"}
+              value={p.form.creds[f] ?? ""}
+              onValueChange={(v) => p.setForm({ ...p.form, creds: { ...p.form.creds, [f]: v } })}
+              placeholder={p.isEditing && isSecret(f) ? "(unchanged)" : undefined}
               mono
             />
           ))}
-          {error && <div className="text-red text-sm">{error}</div>}
-          {test.data && (
-            <div className={test.data.ok ? "text-green text-sm" : "text-red text-sm"}>
-              {test.data.ok ? test.data.message : test.data.error}
+          {p.error && <div className="text-red text-ui">{p.error}</div>}
+          {p.test.data && (
+            <div className={p.test.data.ok ? "text-green text-ui" : "text-red text-ui"}>
+              {p.test.data.ok ? p.test.data.message : p.test.data.error}
             </div>
           )}
           <div className="flex gap-2">
-            <Button
-              type="submit"
-              disabled={create.isPending || update.isPending}
-              variant="default"
-            >
-              {editingId ? "Update" : "Save"}
-            </Button>
+            <Button type="submit">{p.isEditing ? "Update" : "Save"}</Button>
             <Button
               type="button"
-              onClick={() => test.mutate({ type, credentials: creds })}
-              disabled={Object.keys(creds).length === 0}
+              variant="outline"
+              onClick={() => p.test.mutate({ type: p.form.type, credentials: p.form.creds })}
+              disabled={Object.keys(p.form.creds).length === 0}
             >
               Test connection
             </Button>
@@ -202,8 +78,8 @@ export function ProvidersTab() {
         </form>
       )}
 
-      <div className="rounded-lg border border-border bg-surface overflow-x-auto">
-        <table className="w-full text-sm">
+      <div className="rounded border border-border bg-surface overflow-x-auto">
+        <table className="w-full text-ui">
           <thead className="text-muted bg-bg">
             <tr>
               <th className="px-3 py-2 text-left">Type</th>
@@ -215,35 +91,23 @@ export function ProvidersTab() {
             </tr>
           </thead>
           <tbody>
-            {(list.data?.items ?? []).map((p) => (
-              <tr key={p.id} className="border-t border-border">
-                <td className="px-3 py-2">{p.type}</td>
-                <td className="px-3 py-2">{p.name}</td>
-                <td className="px-3 py-2 text-muted">{p.customer_slug ?? "—"}</td>
+            {(p.list.data?.items ?? []).map((prov) => (
+              <tr key={prov.id} className="border-t border-border">
+                <td className="px-3 py-2">{prov.type}</td>
+                <td className="px-3 py-2">{prov.name}</td>
+                <td className="px-3 py-2 text-muted">{prov.customer_slug ?? "—"}</td>
                 <td className="px-3 py-2 text-muted">
-                  {p.last_sync_status ?? "never"}
-                  {p.last_sync_error && (
-                    <span className="text-red ml-2" title={p.last_sync_error}>
-                      ⚠
-                    </span>
-                  )}
+                  {prov.last_sync_status ?? "never"}
+                  {prov.last_sync_error && <span className="text-red ml-2" title={prov.last_sync_error}>⚠</span>}
                 </td>
-                <td className="px-3 py-2 text-right">{p.server_count}</td>
+                <td className="px-3 py-2 text-right">{prov.server_count}</td>
                 <td className="px-3 py-2 text-right space-x-2">
+                  <Button variant="ghost" size="sm" onClick={() => p.startEdit(prov)}>Edit</Button>
                   <Button
-                    onClick={() => startEdit(p)}
-                    variant="ghost" className="!p-0 !min-h-0 text-sm text-accent"
-                  >
-                    Edit
-                  </Button>
-                  <Button
-                    onClick={() => {
-                      if (confirm(`Delete ${p.name}?`)) {
-                        del.mutate(p.id, {
-                        });
-                      }
-                    }}
-                    variant="destructive" className="!p-0 !border-0 !min-h-0 text-sm"
+                    variant="ghost"
+                    size="sm"
+                    className="text-red"
+                    onClick={() => { if (confirm(`Delete ${prov.name}?`)) p.del.mutate(prov.id); }}
                   >
                     Delete
                   </Button>
