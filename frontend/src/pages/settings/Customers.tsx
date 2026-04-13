@@ -62,10 +62,12 @@ export function CustomersTab() {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState<FormState>(_empty);
+  const [slugTouched, setSlugTouched] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   function startAdd() {
     setForm(_empty);
+    setSlugTouched(false);
     setAdding(true);
     setEditingId(null);
     setError(null);
@@ -86,6 +88,7 @@ export function CustomersTab() {
       healthcheck_endpoints: [],
     });
     setEditingId(c.id);
+    setSlugTouched(true); // editing — don't auto-generate slug
     setAdding(false);
     setError(null);
   }
@@ -197,7 +200,7 @@ export function CustomersTab() {
                 setForm({
                   ...form,
                   name: v,
-                  slug: editingId === null && !form.slug ? _autoSlug(v) : form.slug,
+                  slug: editingId === null && !slugTouched ? _autoSlug(v) : form.slug,
                 })
               }
             />
@@ -206,7 +209,10 @@ export function CustomersTab() {
               value={form.slug}
               required
               mono
-              onChange={(v) => setForm({ ...form, slug: v })}
+              onChange={(v) => {
+                setSlugTouched(true);
+                setForm({ ...form, slug: v });
+              }}
             />
           </div>
 
