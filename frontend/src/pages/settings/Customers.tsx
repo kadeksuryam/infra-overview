@@ -6,9 +6,9 @@ import {
   useDeleteAdminCustomer,
   useUpdateAdminCustomer,
 } from "@/api/queries";
-import { Button } from "@/components/Button";
+import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/Input";
-import { useToast } from "@/components/Toast";
+import { toast } from "sonner";
 import type { AdminCustomer } from "@/types";
 
 interface ProbeEndpoint {
@@ -58,7 +58,6 @@ export function CustomersTab() {
   const create = useCreateAdminCustomer();
   const update = useUpdateAdminCustomer();
   const del = useDeleteAdminCustomer();
-  const toast = useToast();
 
   const [editingId, setEditingId] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
@@ -363,7 +362,7 @@ export function CustomersTab() {
             <Button
               type="submit"
               disabled={create.isPending || update.isPending}
-              variant="primary"
+              variant="default"
             >
               {create.isPending || update.isPending
                 ? "Saving…"
@@ -374,7 +373,7 @@ export function CustomersTab() {
             <Button
               type="button"
               onClick={cancel}
-              variant="default"
+              variant="outline"
             >
               Cancel
             </Button>
@@ -420,7 +419,7 @@ export function CustomersTab() {
                         });
                       }
                     }}
-                    variant="danger" className="!p-0 !border-0 !min-h-0 text-sm"
+                    variant="destructive" className="!p-0 !border-0 !min-h-0 text-sm"
                   >
                     Delete
                   </Button>

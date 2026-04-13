@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { useCustomers, useProviders, useServers } from "@/api/queries";
-import { Button } from "@/components/Button";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/Input";
 import { ProviderBadge } from "@/components/ProviderBadge";
 import { StatusDot } from "@/components/StatusDot";

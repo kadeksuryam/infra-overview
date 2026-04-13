@@ -3,7 +3,7 @@
  * Each tab supports add + edit + delete (cost overrides via upsert).
  */
 import { useState } from "react";
-import { Button } from "@/components/Button";
+import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/Input";
 
 import {
@@ -21,7 +21,7 @@ import {
   useUpdateStaticHost,
   useUpsertCostOverride,
 } from "@/api/queries";
-import { useToast } from "@/components/Toast";
+import { toast } from "sonner";
 import { formatCost } from "@/lib/format";
 import type { AdminExternalService, AdminStaticHost } from "@/types";
 
@@ -55,7 +55,6 @@ export function StaticHostsTab() {
   const create = useCreateStaticHost();
   const update = useUpdateStaticHost();
   const del = useDeleteStaticHost();
-  const toast = useToast();
 
   const [editingId, setEditingId] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
@@ -173,13 +172,13 @@ export function StaticHostsTab() {
             <Button
               type="button"
               onClick={cancel}
-              variant="default"
+              variant="outline"
             >
               Cancel
             </Button>
             <Button
               type="submit"
-              variant="primary"
+              variant="default"
             >
               {editingId ? "Update" : "Save"}
             </Button>
@@ -241,7 +240,6 @@ export function ExternalServicesTab() {
   const create = useCreateExternalService();
   const update = useUpdateExternalService();
   const del = useDeleteExternalService();
-  const toast = useToast();
 
   const [editingId, setEditingId] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
@@ -360,13 +358,13 @@ export function ExternalServicesTab() {
             <Button
               type="button"
               onClick={cancel}
-              variant="default"
+              variant="outline"
             >
               Cancel
             </Button>
             <Button
               type="submit"
-              variant="primary"
+              variant="default"
             >
               {editingId ? "Update" : "Save"}
             </Button>
@@ -447,7 +445,6 @@ export function CostOverridesTab() {
   const list = useCostOverrides();
   const upsert = useUpsertCostOverride();
   const del = useDeleteCostOverride();
-  const toast = useToast();
   const [hostname, setHostname] = useState("");
   const [cost, setCost] = useState("");
   const [note, setNote] = useState("");
@@ -486,7 +483,7 @@ export function CostOverridesTab() {
         <div className="col-span-3 flex justify-end">
           <Button
             type="submit"
-            variant="primary"
+            variant="default"
           >
             Save / upsert
           </Button>
@@ -524,7 +521,7 @@ export function CostOverridesTab() {
                         });
                       }
                     }}
-                    variant="danger" className="!p-0 !border-0 !min-h-0 text-sm"
+                    variant="destructive" className="!p-0 !border-0 !min-h-0 text-sm"
                   >
                     Delete
                   </Button>
@@ -629,7 +626,7 @@ function EditableTable({
                     onClick={() => {
                       if (confirm("Delete?")) r.onDelete?.();
                     }}
-                    variant="danger" className="!p-0 !border-0 !min-h-0 text-sm"
+                    variant="destructive" className="!p-0 !border-0 !min-h-0 text-sm"
                   >
                     Delete
                   </Button>

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button } from "@/components/Button";
+import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/Input";
 
 import {
@@ -11,7 +11,7 @@ import {
   useTriggerSync,
   useUpdateAdminProvider,
 } from "@/api/queries";
-import { useToast } from "@/components/Toast";
+import { toast } from "sonner";
 import type { AdminProvider } from "@/types";
 
 const PROVIDER_TYPES: { value: string; label: string; fields: string[] }[] = [
@@ -34,7 +34,6 @@ export function ProvidersTab() {
   const del = useDeleteAdminProvider();
   const test = useTestProvider();
   const sync = useTriggerSync();
-  const toast = useToast();
 
   const [editingId, setEditingId] = useState<number | null>(null);
   const [adding, setAdding] = useState(false);
@@ -194,7 +193,7 @@ export function ProvidersTab() {
             <Button
               type="submit"
               disabled={create.isPending || update.isPending}
-              variant="primary"
+              variant="default"
             >
               {editingId ? "Update" : "Save"}
             </Button>
@@ -252,7 +251,7 @@ export function ProvidersTab() {
                         });
                       }
                     }}
-                    variant="danger" className="!p-0 !border-0 !min-h-0 text-sm"
+                    variant="destructive" className="!p-0 !border-0 !min-h-0 text-sm"
                   >
                     Delete
                   </Button>

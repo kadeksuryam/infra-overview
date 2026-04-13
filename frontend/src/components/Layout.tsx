@@ -6,16 +6,15 @@ import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
 
 import { api } from "@/api/client";
 import { useHealth, useRefresh, useSyncStatus } from "@/api/queries";
-import { Button } from "@/components/Button";
+import { Button } from "@/components/ui/button";
 import { LogoutIcon, MoonIcon, SunIcon, SyncIcon } from "@/components/Icons";
-import { useToast } from "@/components/Toast";
+import { toast } from "sonner";
 import { freshnessLabel } from "@/lib/format";
 import { useTheme } from "@/hooks/useTheme";
 
 export function Layout() {
   const navigate = useNavigate();
   const theme = useTheme();
-  const toast = useToast();
   const health = useHealth();
   const refresh = useRefresh();
 

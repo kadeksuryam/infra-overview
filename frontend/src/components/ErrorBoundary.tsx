@@ -5,7 +5,7 @@
  * error message, plus logs the full stack to the console for debugging.
  */
 import { Component, ErrorInfo, ReactNode } from "react";
-import { Button } from "./Button";
+import { Button } from "./ui/button";
 
 interface Props {
   children: ReactNode;
@@ -48,7 +48,7 @@ export class ErrorBoundary extends Component<Props, State> {
               <Button onClick={() => this.setState({ error: null })}>
                 Try again
               </Button>
-              <Button variant="primary" onClick={() => window.location.reload()}>
+              <Button variant="default" onClick={() => window.location.reload()}>
                 Reload page
               </Button>
             </div>

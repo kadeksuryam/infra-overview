@@ -1,4 +1,5 @@
 import type { Config } from "tailwindcss";
+import animate from "tailwindcss-animate";
 
 export default {
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
@@ -6,6 +7,7 @@ export default {
   theme: {
     extend: {
       colors: {
+        // Legacy theme tokens
         bg: "var(--bg)",
         surface: "var(--surface)",
         "surface-hover": "var(--surface-hover)",
@@ -18,6 +20,16 @@ export default {
         red: "var(--red)",
         yellow: "var(--yellow)",
         purple: "var(--purple)",
+        // shadcn/ui semantic tokens mapped to our theme
+        background: "var(--bg)",
+        foreground: "var(--text)",
+        card: { DEFAULT: "var(--surface)", foreground: "var(--text)" },
+        primary: { DEFAULT: "var(--accent)", foreground: "#ffffff" },
+        secondary: { DEFAULT: "var(--surface-hover)", foreground: "var(--text)" },
+        destructive: { DEFAULT: "var(--red)", foreground: "#ffffff" },
+        "muted-foreground": "var(--text-muted)",
+        input: "var(--border)",
+        ring: "var(--accent)",
       },
       borderRadius: {
         DEFAULT: "var(--radius)",
@@ -43,11 +55,11 @@ export default {
         ],
       },
       fontSize: {
-        "2xs": "0.6875rem", // 11px — legacy stat-label, badge, table-header
-        ui: "0.8125rem",    // 13px — legacy body/table/button/form standard
-        xs: "0.75rem",      // 12px — legacy muted labels, timestamps
+        "2xs": "0.6875rem",
+        ui: "0.8125rem",
+        xs: "0.75rem",
       },
     },
   },
-  plugins: [],
+  plugins: [animate],
 } satisfies Config;

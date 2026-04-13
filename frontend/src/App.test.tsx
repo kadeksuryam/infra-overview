@@ -14,7 +14,7 @@ import { MemoryRouter } from "react-router-dom";
 
 import { App } from "./App";
 import { ErrorBoundary } from "./components/ErrorBoundary";
-import { ToastProvider } from "./components/Toast";
+import { Toaster } from "./components/ui/sonner";
 
 // ---------------------------------------------------------------------------
 // Mock backend — every URL the frontend might hit returns a canned JSON
@@ -223,11 +223,10 @@ function renderAt(initialPath: string, routes: Record<string, unknown> = _DEFAUL
   return render(
     <ErrorBoundary>
       <QueryClientProvider client={qc}>
-        <ToastProvider>
-          <MemoryRouter initialEntries={[initialPath]}>
-            <App />
-          </MemoryRouter>
-        </ToastProvider>
+        <MemoryRouter initialEntries={[initialPath]}>
+          <App />
+        </MemoryRouter>
+        <Toaster />
       </QueryClientProvider>
     </ErrorBoundary>,
   );

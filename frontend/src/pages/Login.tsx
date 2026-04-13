@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { api, ApiError } from "@/api/client";
-import { Button } from "@/components/Button";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/Input";
 
 function _safeNext(raw: string | null): string {
@@ -64,7 +64,7 @@ export function LoginPage() {
           )}
           <Button
             type="submit"
-            variant="primary"
+            variant="default"
             disabled={login.isPending}
             className="w-full justify-center"
           >
