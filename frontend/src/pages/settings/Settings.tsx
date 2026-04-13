@@ -1,6 +1,7 @@
 import { NavLink, Outlet } from "react-router-dom";
 
 const TABS = [
+  { to: "/settings/general", label: "General" },
   { to: "/settings/customers", label: "Customers" },
   { to: "/settings/providers", label: "Providers" },
   { to: "/settings/static-hosts", label: "Static Hosts" },

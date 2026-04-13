@@ -118,6 +118,9 @@ admin_patterns = [
 
     path("api/v1/admin/server-types", admin_views.server_type_list),
     path("api/v1/admin/server-types/", admin_views.server_type_list),
+
+    path("api/v1/admin/settings", admin_views.app_settings),
+    path("api/v1/admin/settings/", admin_views.app_settings),
 ]
 
 urlpatterns = (

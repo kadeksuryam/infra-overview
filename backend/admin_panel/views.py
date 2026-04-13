@@ -474,3 +474,27 @@ def server_type_list(request: Request) -> Response:
     return Response(
         {"items": [st.model_dump(mode="json") for st in repo.list_server_types(provider)]}
     )
+
+
+# ---------------------------------------------------------------------------
+# App settings (optimization thresholds, etc.)
+# ---------------------------------------------------------------------------
+
+
+@api_view(["GET", "PUT"])
+@throttle_classes([AdminRateThrottle])
+def app_settings(request: Request) -> Response:
+    if request.method == "GET":
+        return Response(repo.get_all_settings())
+    # PUT — save settings
+    data = request.data or {}
+    errors = []
+    for key, value in data.items():
+        try:
+            float(value)
+        except (TypeError, ValueError):
+            errors.append(f"{key} must be a number")
+    if errors:
+        return _err(errors)
+    repo.save_settings(data)
+    return Response(repo.get_all_settings())

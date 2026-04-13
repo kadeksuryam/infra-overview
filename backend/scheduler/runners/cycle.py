@@ -421,14 +421,24 @@ def _cache_analytics(customers, customer_connectors, providers) -> None:
         except (httpx.HTTPError, KeyError, ValueError) as e:
             logger.warning("Failed to collect utilization for %s: %s", c.slug, e)
 
+    logger.info(
+        "Analytics: %d servers with utilization data, %d total servers",
+        len(all_utilization), len(final_servers),
+    )
     if all_utilization:
         analytics_repo.store_utilization(all_utilization)
         all_server_types = admin_repo.list_server_types()
+        logger.info(
+            "Running optimizer with %d server types", len(all_server_types)
+        )
         if all_server_types:
             suggestions = run_optimizer(
                 final_servers, all_server_types, all_utilization
             )
+            logger.info("Optimizer produced %d suggestions", len(suggestions))
             analytics_repo.store_optimizations(suggestions)
+    else:
+        logger.warning("No utilization data collected — skipping optimizer")
 
     if all_trends:
         analytics_repo.store_trends(all_trends)

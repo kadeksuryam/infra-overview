@@ -58,7 +58,12 @@ export function OptimizationsPage() {
             className="block rounded-lg border border-border bg-surface p-4 hover:border-accent"
           >
             <div className="flex items-center justify-between mb-1">
-              <div className="font-semibold">{s.server_hostname}</div>
+              <div>
+                <span className="font-semibold">{s.server_hostname}</span>
+                {s.customer && (
+                  <span className="text-muted text-sm ml-2">· {s.customer}</span>
+                )}
+              </div>
               <span
                 className={
                   "text-xs uppercase rounded px-2 py-0.5 " +
@@ -69,22 +74,28 @@ export function OptimizationsPage() {
                       : "bg-accent/20 text-accent")
                 }
               >
-                {s.type}
+                {s.type === "resize_disk" ? "disk" : s.type}
               </span>
             </div>
             <div className="text-sm text-muted">{s.reason}</div>
             <div className="text-sm mt-1">
-              {s.current_type ?? "—"} → {s.suggested_type ?? "—"} ·{" "}
-              {s.savings_monthly && s.savings_monthly > 0 ? (
-                <span className="text-green">
-                  Save {formatCost(s.savings_monthly)}
-                </span>
-              ) : s.savings_monthly && s.savings_monthly < 0 ? (
-                <span className="text-yellow">
-                  +{formatCost(Math.abs(s.savings_monthly))}
-                </span>
+              {s.suggested_type ? (
+                <>
+                  {s.current_type ?? "—"} → {s.suggested_type} ·{" "}
+                  {s.savings_monthly && s.savings_monthly > 0 ? (
+                    <span className="text-green">
+                      Save {formatCost(s.savings_monthly)}
+                    </span>
+                  ) : s.savings_monthly && s.savings_monthly < 0 ? (
+                    <span className="text-yellow">
+                      +{formatCost(Math.abs(s.savings_monthly))}
+                    </span>
+                  ) : (
+                    <span className="text-muted">—</span>
+                  )}
+                </>
               ) : (
-                <span className="text-muted">—</span>
+                <span className="text-muted">{s.current_type ?? "—"} · no cheaper type available</span>
               )}
             </div>
           </Link>

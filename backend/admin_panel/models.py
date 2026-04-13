@@ -132,3 +132,17 @@ class ServerTypeCatalog(models.Model):
 
     def __str__(self) -> str:
         return f"{self.provider}:{self.name}"
+
+
+class AppSetting(models.Model):
+    """Simple key-value store for app-level configuration."""
+
+    key = models.TextField(primary_key=True)
+    value = models.TextField()
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "app_settings"
+
+    def __str__(self) -> str:
+        return self.key

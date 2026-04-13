@@ -8,14 +8,13 @@ import { LoginPage } from "./pages/Login";
 import { NotFoundPage } from "./pages/NotFound";
 import { OptimizationsPage } from "./pages/Optimizations";
 import { ServerDetailPage } from "./pages/ServerDetail";
+import { CostOverridesTab } from "./pages/settings/CostOverrides";
 import { CustomersTab } from "./pages/settings/Customers";
-import {
-  CostOverridesTab,
-  ExternalServicesTab,
-  ServerTypesTab,
-  StaticHostsTab,
-} from "./pages/settings/Misc";
+import { ExternalServicesTab } from "./pages/settings/ExternalServices";
+import { GeneralTab } from "./pages/settings/General";
 import { ProvidersTab } from "./pages/settings/Providers";
+import { ServerTypesTab } from "./pages/settings/ServerTypes";
+import { StaticHostsTab } from "./pages/settings/StaticHosts";
 import { SettingsPage } from "./pages/settings/Settings";
 
 function ProtectedShell() {
@@ -39,7 +38,8 @@ export function App() {
         <Route path="server/:hostname" element={<ServerDetailPage />} />
         <Route path="optimizations" element={<OptimizationsPage />} />
         <Route path="settings" element={<SettingsPage />}>
-          <Route index element={<Navigate to="/settings/customers" replace />} />
+          <Route index element={<Navigate to="/settings/general" replace />} />
+          <Route path="general" element={<GeneralTab />} />
           <Route path="customers" element={<CustomersTab />} />
           <Route path="providers" element={<ProvidersTab />} />
           <Route path="static-hosts" element={<StaticHostsTab />} />

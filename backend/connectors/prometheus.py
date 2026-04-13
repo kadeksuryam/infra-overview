@@ -386,6 +386,16 @@ class PrometheusClient:
             )
             return {}
 
+        logger.info(
+            "collect_utilization: ip_to_host has %d entries, data_by_host has %d entries",
+            len(ip_to_host), len(data_by_host),
+        )
+        if not data_by_host:
+            logger.warning(
+                "collect_utilization: no data matched. IPs known: %s",
+                list(ip_to_host.keys())[:10],
+            )
+
         result: dict[str, UtilizationSummary] = {}
         for hostname, data in data_by_host.items():
             data_days: int | None = None

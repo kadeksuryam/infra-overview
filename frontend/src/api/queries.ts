@@ -77,6 +77,9 @@ export const keys = {
     serverTypes: {
       all: ["admin", "server-types"] as const,
     },
+    settings: {
+      all: ["admin", "settings"] as const,
+    },
   },
 };
 
@@ -488,5 +491,30 @@ export function useServerTypeCatalog() {
     queryKey: keys.admin.serverTypes.all,
     queryFn: () =>
       api.get<{ items: ServerTypeInfo[] }>("/api/v1/admin/server-types"),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// App settings
+// ---------------------------------------------------------------------------
+
+export type AppSettings = Record<string, string>;
+
+export function useAppSettings() {
+  return useQuery({
+    queryKey: keys.admin.settings.all,
+    queryFn: () => api.get<AppSettings>("/api/v1/admin/settings"),
+  });
+}
+
+export function useSaveAppSettings() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (data: AppSettings) =>
+      api.put<AppSettings>("/api/v1/admin/settings", data),
+    onSuccess: () => toast.success("Settings saved"),
+    onError: () => toast.error("Failed to save settings"),
+    onSettled: () =>
+      qc.invalidateQueries({ queryKey: keys.admin.settings.all }),
   });
 }

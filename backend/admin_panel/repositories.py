@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 
 from cryptography.fernet import InvalidToken
 
@@ -17,6 +18,7 @@ from admin_panel.models import (
     AdminExternalService,
     AdminProvider,
     AdminStaticHost,
+    AppSetting,
     ServerCostOverride,
     ServerTypeCatalog,
 )
@@ -367,3 +369,39 @@ def upsert_server_type(info: ServerTypeInfo) -> None:
             "location": info.location,
         },
     )
+
+
+# ---------------------------------------------------------------------------
+# App settings (key-value store)
+# ---------------------------------------------------------------------------
+
+# Optimization threshold defaults (env var → hardcoded fallback)
+OPTIMIZATION_DEFAULTS: dict[str, str] = {
+    "opt_cpu_under": os.environ.get("OPT_CPU_UNDER", "20"),
+    "opt_ram_under": os.environ.get("OPT_RAM_UNDER", "50"),
+    "opt_cpu_over": os.environ.get("OPT_CPU_OVER", "80"),
+    "opt_ram_over": os.environ.get("OPT_RAM_OVER", "85"),
+    "opt_headroom": os.environ.get("OPT_HEADROOM", "1.5"),
+    "opt_disk_waste_threshold": os.environ.get("OPT_DISK_WASTE_THRESHOLD", "30"),
+    "opt_disk_waste_min_gb": os.environ.get("OPT_DISK_WASTE_MIN_GB", "50"),
+}
+
+
+def get_all_settings() -> dict[str, str]:
+    """Return all settings, overlaying DB values on top of defaults."""
+    result = dict(OPTIMIZATION_DEFAULTS)
+    for row in AppSetting.objects.all():
+        result[row.key] = row.value
+    return result
+
+
+def get_setting(key: str) -> str | None:
+    try:
+        return AppSetting.objects.get(key=key).value
+    except AppSetting.DoesNotExist:
+        return OPTIMIZATION_DEFAULTS.get(key)
+
+
+def save_settings(data: dict[str, str]) -> None:
+    for key, value in data.items():
+        AppSetting.objects.update_or_create(key=key, defaults={"value": str(value)})
