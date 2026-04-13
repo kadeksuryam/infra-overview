@@ -1,8 +1,8 @@
-import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
-import { api, ApiError } from "@/api/client";
+import { ApiError } from "@/api/client";
+import { useLogin } from "@/api/queries";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/Input";
 
@@ -20,18 +20,7 @@ export function LoginPage() {
   const [params] = useSearchParams();
   const next = _safeNext(params.get("next"));
 
-  const login = useMutation({
-    mutationFn: (pw: string) =>
-      api.post<{ ok: boolean; csrfToken: string }>("/login", { password: pw }),
-    onSuccess: () => {
-      setError(null);
-      navigate(next, { replace: true });
-    },
-    onError: (e: unknown) => {
-      const msg = e instanceof ApiError ? e.message : "Login failed";
-      setError(msg);
-    },
-  });
+  const login = useLogin();
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-bg p-4">
@@ -45,7 +34,13 @@ export function LoginPage() {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            login.mutate(password);
+            setError(null);
+            login.mutate(password, {
+              onSuccess: () => navigate(next, { replace: true }),
+              onError: (err) => {
+                setError(err instanceof ApiError ? err.message : "Login failed");
+              },
+            });
           }}
           className="space-y-3"
         >
@@ -64,7 +59,6 @@ export function LoginPage() {
           )}
           <Button
             type="submit"
-            variant="default"
             disabled={login.isPending}
             className="w-full justify-center"
           >

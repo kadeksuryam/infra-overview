@@ -174,6 +174,43 @@ export function useTrends(hostname?: string, alertOnly = false) {
 }
 
 // ---------------------------------------------------------------------------
+// Auth: login / logout / probe
+// ---------------------------------------------------------------------------
+
+/** Auth probe — checks if the user has a valid session. Used by useRequireAuth. */
+export function useAuthProbe() {
+  return useQuery({
+    queryKey: keys.customers.list(),
+    queryFn: () => api.get<unknown>("/api/v1/customers?limit=1"),
+    retry: false,
+    refetchOnWindowFocus: false,
+    staleTime: 60_000,
+  });
+}
+
+export function useLogin() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (password: string) =>
+      api.post<{ ok: boolean; csrfToken: string }>("/login", { password }),
+    onSettled: () => {
+      // After login, invalidate the auth probe so it refetches
+      qc.invalidateQueries({ queryKey: keys.customers.all });
+    },
+  });
+}
+
+export function useLogout() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.post<void>("/logout"),
+    onSettled: () => {
+      qc.clear(); // Wipe all cached data on logout
+    },
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Refresh trigger
 // ---------------------------------------------------------------------------
 

@@ -1,14 +1,12 @@
 /** Top-level shell — header matching legacy base.html exactly:
  *  logo, nav links with active pill, search/sync/theme/logout icon buttons. */
-import { useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
+import { toast } from "sonner";
 
-import { api } from "@/api/client";
-import { useHealth, useRefresh, useSyncStatus } from "@/api/queries";
+import { useHealth, useLogout, useRefresh, useSyncStatus } from "@/api/queries";
 import { Button } from "@/components/ui/button";
 import { LogoutIcon, MoonIcon, SunIcon, SyncIcon } from "@/components/Icons";
-import { toast } from "sonner";
 import { freshnessLabel } from "@/lib/format";
 import { useTheme } from "@/hooks/useTheme";
 
@@ -50,10 +48,7 @@ export function Layout() {
     return () => clearTimeout(t);
   }, [pollingUntil]);
 
-  const logout = useMutation({
-    mutationFn: () => api.post<void>("/logout"),
-    onSuccess: () => navigate("/login", { replace: true }),
-  });
+  const logout = useLogout();
 
   const showSyncing = sync.data?.syncing || isPolling;
 
@@ -140,7 +135,11 @@ export function Layout() {
             {/* Logout — icon button like legacy */}
             <Button
               variant="ghost"
-              onClick={() => logout.mutate()}
+              onClick={() =>
+                logout.mutate(undefined, {
+                  onSuccess: () => navigate("/login", { replace: true }),
+                })
+              }
               title="Sign out"
               className="!px-1.5 !min-w-8 justify-center"
             >
