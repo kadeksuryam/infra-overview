@@ -99,7 +99,7 @@ export function DashboardPage() {
             <Link
               key={c.slug}
               to={`/customer/${c.slug}`}
-              className="rounded-lg border border-border bg-surface p-4 hover:border-accent transition"
+              className="block rounded border border-border bg-surface p-5 hover:border-accent transition-all duration-150 cursor-pointer"
             >
               <div className="flex justify-between items-start mb-2">
                 <div className="font-semibold text-text">{c.name}</div>

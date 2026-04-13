@@ -74,6 +74,14 @@ a[class]:hover {
   text-decoration: none;
 }
 
+/* Table row hover — matches legacy .tbl tbody tr:hover */
+table tbody tr {
+  transition: background-color 0.1s;
+}
+table tbody tr:hover td {
+  background-color: var(--surface-hover);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

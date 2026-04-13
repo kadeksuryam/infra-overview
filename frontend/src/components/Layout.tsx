@@ -1,4 +1,5 @@
-/** Top-level shell — header with logo, nav, sync, theme toggle, logout. */
+/** Top-level shell — header matching legacy base.html exactly:
+ *  logo, nav links with active pill, search/sync/theme/logout icon buttons. */
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
@@ -6,6 +7,7 @@ import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
 import { api } from "@/api/client";
 import { useHealth, useRefresh, useSyncStatus } from "@/api/queries";
 import { Button } from "@/components/Button";
+import { LogoutIcon, MoonIcon, SunIcon, SyncIcon } from "@/components/Icons";
 import { useToast } from "@/components/Toast";
 import { freshnessLabel } from "@/lib/format";
 import { useTheme } from "@/hooks/useTheme";
@@ -17,9 +19,6 @@ export function Layout() {
   const health = useHealth();
   const refresh = useRefresh();
 
-  // Local "polling active" flag so the button UI reacts immediately on click,
-  // without waiting up to 30s for the next useHealth refetch to pick up
-  // scheduler_running=true. Cleared when sync-status says syncing=false.
   const [pollingUntil, setPollingUntil] = useState<number | null>(null);
   const isPolling = pollingUntil !== null && Date.now() < pollingUntil;
 
@@ -27,9 +26,6 @@ export function Layout() {
     refetchInterval: isPolling || health.data?.scheduler_running ? 3000 : false,
   });
 
-  // Stop polling once the server confirms syncing=false AND we've seen at
-  // least one poll after click (otherwise we'd stop on the very first poll
-  // before the background thread has started).
   const lastUpdatedRef = useRef<string | null>(null);
   useEffect(() => {
     if (!isPolling) return;
@@ -47,7 +43,6 @@ export function Layout() {
     }
   }, [sync.data, isPolling, toast]);
 
-  // Hard timeout so polling can't get stuck.
   useEffect(() => {
     if (pollingUntil === null) return;
     const remaining = pollingUntil - Date.now();
@@ -65,12 +60,23 @@ export function Layout() {
 
   return (
     <div className="min-h-screen flex flex-col">
-      <header className="sticky top-0 z-50 border-b border-border bg-bg/95 backdrop-blur">
-        <div className="mx-auto max-w-screen-2xl flex items-center gap-6 px-4 h-14">
-          <Link to="/" className="font-semibold text-text">
-            ⬡ Infrastructure Overview
+      {/* Header — matches legacy .site-header */}
+      <header className="sticky top-0 z-50 border-b border-border bg-surface">
+        <div
+          className="mx-auto flex items-center gap-4 px-6 h-[52px]"
+          style={{ maxWidth: 1200 }}
+        >
+          {/* Logo */}
+          <Link
+            to="/"
+            className="flex items-center gap-2 text-text font-semibold text-[0.9375rem] shrink-0"
+          >
+            <span className="text-lg">⬡</span>
+            <span>Infra Overview</span>
           </Link>
-          <nav className="flex items-center gap-4 text-sm">
+
+          {/* Nav — matches legacy .header-nav .nav-link */}
+          <nav className="flex items-center gap-0.5 ml-4">
             {[
               { to: "/", label: "Dashboard", end: true },
               { to: "/optimizations", label: "Optimizations" },
@@ -81,18 +87,39 @@ export function Layout() {
                 to={item.to}
                 end={item.end}
                 className={({ isActive }) =>
-                  isActive ? "text-text font-medium" : "text-muted hover:text-text"
+                  "px-3 py-1.5 rounded text-[0.8125rem] font-medium transition-all duration-150 " +
+                  (isActive
+                    ? "text-text bg-bg"
+                    : "text-muted hover:text-text hover:bg-surface-hover")
                 }
               >
                 {item.label}
               </NavLink>
             ))}
           </nav>
-          <div className="ml-auto flex items-center gap-3 text-sm">
-            <span className="text-muted" title={health.data?.last_updated ?? "never"}>
+
+          {/* Right actions — matches legacy .header-actions */}
+          <div className="ml-auto flex items-center gap-2 shrink-0">
+            <span
+              className="text-xs text-muted whitespace-nowrap"
+              title={health.data?.last_updated ?? "never"}
+            >
               {freshnessLabel(health.data?.last_updated)}
             </span>
+
+            {/* Theme toggle — icon button like legacy */}
             <Button
+              variant="ghost"
+              onClick={theme.toggle}
+              aria-label="Toggle theme"
+              className="!px-1.5 !min-w-8 justify-center"
+            >
+              {theme.value === "dark" ? <SunIcon /> : <MoonIcon />}
+            </Button>
+
+            {/* Sync — icon button like legacy */}
+            <Button
+              variant="ghost"
               onClick={() => {
                 lastUpdatedRef.current = sync.data?.last_updated ?? null;
                 setPollingUntil(Date.now() + 120_000);
@@ -105,25 +132,35 @@ export function Layout() {
                 });
               }}
               disabled={refresh.isPending || showSyncing}
-              title="Trigger a sync now"
+              title="Sync now"
+              className="!px-1.5 !min-w-8 justify-center"
             >
-              {showSyncing ? "Syncing…" : "Sync"}
+              <SyncIcon spinning={showSyncing ?? false} />
             </Button>
+
+            {/* Logout — icon button like legacy */}
             <Button
-              onClick={theme.toggle}
-              aria-label="Toggle theme"
+              variant="ghost"
+              onClick={() => logout.mutate()}
+              title="Sign out"
+              className="!px-1.5 !min-w-8 justify-center"
             >
-              {theme.value === "dark" ? "☾" : "☀"}
-            </Button>
-            <Button variant="ghost" onClick={() => logout.mutate()}>
-              Log out
+              <LogoutIcon />
             </Button>
           </div>
         </div>
       </header>
-      <main className="flex-1 mx-auto w-full max-w-screen-2xl px-4 py-6">
+
+      {/* Main content — matches legacy .container.page-body */}
+      <main
+        className="flex-1 mx-auto w-full px-6 py-6"
+        style={{ maxWidth: 1200 }}
+      >
         <Outlet />
       </main>
+
+      {/* spin animation for sync icon */}
+      <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
     </div>
   );
 }
