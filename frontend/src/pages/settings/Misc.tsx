@@ -1,3 +1,4 @@
+import { Button } from "@/components/Button";
 /**
  * StaticHosts, ExternalServices, ServerTypes (read-only), CostOverrides.
  * Each tab supports add + edit + delete (cost overrides via upsert).
@@ -168,19 +169,19 @@ export function StaticHostsTab() {
             onChange={(v) => setForm({ ...form, cost_monthly: v })}
           />
           <div className="col-span-2 flex justify-end gap-2">
-            <button
+            <Button
               type="button"
               onClick={cancel}
-              className="rounded border border-border px-3 py-2 text-sm"
+              variant="default"
             >
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
-              className="rounded bg-accent px-3 py-2 text-white text-sm font-medium"
+              variant="primary"
             >
               {editingId ? "Update" : "Save"}
-            </button>
+            </Button>
           </div>
         </form>
       )}
@@ -355,19 +356,19 @@ export function ExternalServicesTab() {
             onChange={(v) => setForm({ ...form, cost_monthly_eur: v })}
           />
           <div className="col-span-2 flex justify-end gap-2">
-            <button
+            <Button
               type="button"
               onClick={cancel}
-              className="rounded border border-border px-3 py-2 text-sm"
+              variant="default"
             >
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
-              className="rounded bg-accent px-3 py-2 text-white text-sm font-medium"
+              variant="primary"
             >
               {editingId ? "Update" : "Save"}
-            </button>
+            </Button>
           </div>
         </form>
       )}
@@ -482,12 +483,12 @@ export function CostOverridesTab() {
         <Input label="Cost (€/mo)" value={cost} onChange={setCost} required />
         <Input label="Note" value={note} onChange={setNote} />
         <div className="col-span-3 flex justify-end">
-          <button
+          <Button
             type="submit"
-            className="rounded bg-accent px-3 py-2 text-white text-sm font-medium"
+            variant="primary"
           >
             Save / upsert
-          </button>
+          </Button>
         </div>
       </form>
       <div className="rounded-lg border border-border bg-surface overflow-x-auto">
@@ -507,13 +508,13 @@ export function CostOverridesTab() {
                 <td className="px-3 py-2 text-right">{formatCost(o.cost_monthly_eur)}</td>
                 <td className="px-3 py-2 text-muted">{o.note ?? "—"}</td>
                 <td className="px-3 py-2 text-right space-x-2">
-                  <button
+                  <Button
                     onClick={() => startEdit(o)}
-                    className="text-accent hover:underline text-sm"
+                    variant="ghost" className="!p-0 !min-h-0 text-sm text-accent"
                   >
                     Edit
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     onClick={() => {
                       if (confirm(`Delete override for ${o.hostname}?`)) {
                         del.mutate(o.hostname, {
@@ -522,10 +523,10 @@ export function CostOverridesTab() {
                         });
                       }
                     }}
-                    className="text-red hover:underline text-sm"
+                    variant="danger" className="!p-0 !border-0 !min-h-0 text-sm"
                   >
                     Delete
-                  </button>
+                  </Button>
                 </td>
               </tr>
             ))}
@@ -554,7 +555,7 @@ function SectionHeader({
       <h2 className="font-semibold">{title}</h2>
       <button
         onClick={onAdd}
-        className="rounded border border-border px-2 py-1 text-sm hover:bg-surface"
+        
       >
         {adding ? "Cancel" : "+ Add"}
       </button>
@@ -649,22 +650,22 @@ function EditableTable({
               ))}
               <td className="px-3 py-2 text-right space-x-2">
                 {r.onEdit && (
-                  <button
+                  <Button
                     onClick={r.onEdit}
-                    className="text-accent hover:underline text-sm"
+                    variant="ghost" className="!p-0 !min-h-0 text-sm text-accent"
                   >
                     Edit
-                  </button>
+                  </Button>
                 )}
                 {r.onDelete && (
-                  <button
+                  <Button
                     onClick={() => {
                       if (confirm("Delete?")) r.onDelete?.();
                     }}
-                    className="text-red hover:underline text-sm"
+                    variant="danger" className="!p-0 !border-0 !min-h-0 text-sm"
                   >
                     Delete
-                  </button>
+                  </Button>
                 )}
               </td>
             </tr>

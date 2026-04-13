@@ -5,6 +5,7 @@ import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
 
 import { api } from "@/api/client";
 import { useHealth, useRefresh, useSyncStatus } from "@/api/queries";
+import { Button } from "@/components/Button";
 import { useToast } from "@/components/Toast";
 import { freshnessLabel } from "@/lib/format";
 import { useTheme } from "@/hooks/useTheme";
@@ -91,11 +92,9 @@ export function Layout() {
             <span className="text-muted" title={health.data?.last_updated ?? "never"}>
               {freshnessLabel(health.data?.last_updated)}
             </span>
-            <button
+            <Button
               onClick={() => {
                 lastUpdatedRef.current = sync.data?.last_updated ?? null;
-                // 120s hard cap on polling — a full cycle should never take
-                // longer than the scheduler's 60s-per-connector timeout.
                 setPollingUntil(Date.now() + 120_000);
                 refresh.mutate(undefined, {
                   onSuccess: () => toast.success("Refresh triggered"),
@@ -106,24 +105,19 @@ export function Layout() {
                 });
               }}
               disabled={refresh.isPending || showSyncing}
-              className="rounded border border-border px-2 py-1 hover:bg-surface disabled:opacity-50"
               title="Trigger a sync now"
             >
               {showSyncing ? "Syncing…" : "Sync"}
-            </button>
-            <button
+            </Button>
+            <Button
               onClick={theme.toggle}
-              className="rounded border border-border px-2 py-1 hover:bg-surface"
               aria-label="Toggle theme"
             >
               {theme.value === "dark" ? "☾" : "☀"}
-            </button>
-            <button
-              onClick={() => logout.mutate()}
-              className="rounded border border-border px-2 py-1 hover:bg-surface"
-            >
+            </Button>
+            <Button variant="ghost" onClick={() => logout.mutate()}>
               Log out
-            </button>
+            </Button>
           </div>
         </div>
       </header>

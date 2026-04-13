@@ -1,3 +1,4 @@
+import { Button } from "@/components/Button";
 import { useState } from "react";
 
 import {
@@ -172,7 +173,7 @@ export function CustomersTab() {
         <h2 className="font-semibold">Customers</h2>
         <button
           onClick={() => (showForm ? cancel() : startAdd())}
-          className="rounded border border-border px-2 py-1 text-sm hover:bg-surface"
+          
         >
           {showForm ? "Cancel" : "+ Add"}
         </button>
@@ -355,24 +356,24 @@ export function CustomersTab() {
           {error && <div className="text-red text-sm">{error}</div>}
 
           <div className="flex gap-2 pt-2">
-            <button
+            <Button
               type="submit"
               disabled={create.isPending || update.isPending}
-              className="rounded bg-accent px-3 py-2 text-white text-sm font-medium disabled:opacity-50"
+              variant="primary"
             >
               {create.isPending || update.isPending
                 ? "Saving…"
                 : editingId
                   ? "Update"
                   : "Save"}
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
               onClick={cancel}
-              className="rounded border border-border px-3 py-2 text-sm"
+              variant="default"
             >
               Cancel
-            </button>
+            </Button>
           </div>
         </form>
       )}
@@ -400,13 +401,13 @@ export function CustomersTab() {
                   {c.grafana_url ?? "—"}
                 </td>
                 <td className="px-3 py-2 text-right space-x-2">
-                  <button
+                  <Button
                     onClick={() => startEdit(c)}
-                    className="text-accent hover:underline text-sm"
+                    variant="ghost" className="!p-0 !min-h-0 text-sm text-accent"
                   >
                     Edit
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     onClick={() => {
                       if (confirm(`Delete ${c.name}?`)) {
                         del.mutate(c.id, {
@@ -415,10 +416,10 @@ export function CustomersTab() {
                         });
                       }
                     }}
-                    className="text-red hover:underline text-sm"
+                    variant="danger" className="!p-0 !border-0 !min-h-0 text-sm"
                   >
                     Delete
-                  </button>
+                  </Button>
                 </td>
               </tr>
             ))}

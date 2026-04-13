@@ -1,3 +1,4 @@
+import { Button } from "@/components/Button";
 import { useState } from "react";
 
 import {
@@ -120,13 +121,13 @@ export function ProvidersTab() {
                 onError: () => toast.error("Sync failed"),
               })
             }
-            className="rounded border border-border px-2 py-1 text-sm hover:bg-surface"
+            
           >
             Sync now
           </button>
           <button
             onClick={() => (showForm ? cancel() : startAdd())}
-            className="rounded border border-border px-2 py-1 text-sm hover:bg-surface"
+            
           >
             {showForm ? "Cancel" : "+ Add"}
           </button>
@@ -192,13 +193,13 @@ export function ProvidersTab() {
             </div>
           )}
           <div className="flex gap-2">
-            <button
+            <Button
               type="submit"
               disabled={create.isPending || update.isPending}
-              className="rounded bg-accent px-3 py-2 text-white text-sm font-medium disabled:opacity-50"
+              variant="primary"
             >
               {editingId ? "Update" : "Save"}
-            </button>
+            </Button>
             <button
               type="button"
               onClick={() => test.mutate({ type, credentials: creds })}
@@ -239,13 +240,13 @@ export function ProvidersTab() {
                 </td>
                 <td className="px-3 py-2 text-right">{p.server_count}</td>
                 <td className="px-3 py-2 text-right space-x-2">
-                  <button
+                  <Button
                     onClick={() => startEdit(p)}
-                    className="text-accent hover:underline text-sm"
+                    variant="ghost" className="!p-0 !min-h-0 text-sm text-accent"
                   >
                     Edit
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     onClick={() => {
                       if (confirm(`Delete ${p.name}?`)) {
                         del.mutate(p.id, {
@@ -254,10 +255,10 @@ export function ProvidersTab() {
                         });
                       }
                     }}
-                    className="text-red hover:underline text-sm"
+                    variant="danger" className="!p-0 !border-0 !min-h-0 text-sm"
                   >
                     Delete
-                  </button>
+                  </Button>
                 </td>
               </tr>
             ))}

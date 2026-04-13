@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { useCustomers, useProviders, useServers } from "@/api/queries";
+import { Button } from "@/components/Button";
 import { ProviderBadge } from "@/components/ProviderBadge";
 import { StatusDot } from "@/components/StatusDot";
 import { formatCost } from "@/lib/format";
@@ -54,7 +55,7 @@ export function DashboardPage() {
       </div>
 
       <div className="flex items-center gap-3">
-        <div className="inline-flex rounded-lg border border-border p-0.5 bg-surface">
+        <div className="inline-flex gap-1 rounded border border-border p-1 bg-surface w-fit">
           {(["customer", "provider"] as GroupMode[]).map((g) => (
             <button
               key={g}
@@ -64,8 +65,10 @@ export function DashboardPage() {
                 return next;
               })}
               className={
-                "px-3 py-1 text-sm rounded " +
-                (group === g ? "bg-accent text-white" : "text-muted hover:text-text")
+                "px-4 py-1.5 text-[0.8125rem] font-medium rounded transition-all duration-150 border " +
+                (group === g
+                  ? "bg-bg border-border text-text"
+                  : "border-transparent text-muted hover:text-text")
               }
             >
               {g === "customer" ? "By Customer" : "By Provider"}
@@ -76,16 +79,16 @@ export function DashboardPage() {
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
           placeholder="Filter…"
-          className="ml-auto rounded border border-border bg-bg px-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-accent"
+          className="ml-auto rounded border border-border bg-surface px-2.5 py-1.5 text-[0.8125rem] text-text focus:outline-none focus:border-accent transition-colors duration-150"
         />
-        <a
-          href="/api/v1/servers/export"
-          download="servers.csv"
-          className="rounded border border-border px-3 py-1.5 text-sm hover:bg-surface"
+        <Button
+          onClick={() => {
+            window.location.href = "/api/v1/servers/export";
+          }}
           title="Download all servers as CSV"
         >
           Export CSV
-        </a>
+        </Button>
       </div>
 
       {customers.isLoading ? (
