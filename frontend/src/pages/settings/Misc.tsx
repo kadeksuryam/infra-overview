@@ -553,12 +553,9 @@ function SectionHeader({
   return (
     <div className="flex items-center justify-between mb-3">
       <h2 className="font-semibold">{title}</h2>
-      <button
-        onClick={onAdd}
-        
-      >
+      <Button onClick={onAdd}>
         {adding ? "Cancel" : "+ Add"}
-      </button>
+      </Button>
     </div>
   );
 }

@@ -114,23 +114,19 @@ export function ProvidersTab() {
       <div className="flex items-center justify-between mb-3">
         <h2 className="font-semibold">Providers</h2>
         <div className="flex gap-2">
-          <button
+          <Button
             onClick={() =>
               sync.mutate(undefined, {
                 onSuccess: () => toast.success("Sync triggered"),
                 onError: () => toast.error("Sync failed"),
               })
             }
-            
           >
             Sync now
-          </button>
-          <button
-            onClick={() => (showForm ? cancel() : startAdd())}
-            
-          >
+          </Button>
+          <Button onClick={() => (showForm ? cancel() : startAdd())}>
             {showForm ? "Cancel" : "+ Add"}
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -200,14 +196,13 @@ export function ProvidersTab() {
             >
               {editingId ? "Update" : "Save"}
             </Button>
-            <button
+            <Button
               type="button"
               onClick={() => test.mutate({ type, credentials: creds })}
               disabled={Object.keys(creds).length === 0}
-              className="rounded border border-border px-3 py-2 text-sm disabled:opacity-50"
             >
               Test connection
-            </button>
+            </Button>
           </div>
         </form>
       )}

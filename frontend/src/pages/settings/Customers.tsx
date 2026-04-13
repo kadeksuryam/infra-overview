@@ -174,12 +174,9 @@ export function CustomersTab() {
     <section>
       <div className="flex items-center justify-between mb-3">
         <h2 className="font-semibold">Customers</h2>
-        <button
-          onClick={() => (showForm ? cancel() : startAdd())}
-          
-        >
+        <Button          onClick={() => (showForm ? cancel() : startAdd())}>
           {showForm ? "Cancel" : "+ Add"}
-        </button>
+        </Button>
       </div>
 
       {showForm && (
