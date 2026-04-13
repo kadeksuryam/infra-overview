@@ -1,51 +1,20 @@
 """Root URL configuration.
 
-- `/api/v1/*` — JSON API (mirrors legacy surface)
-- `/api/probe-targets/<module>` — Prometheus http_sd (no trailing slash;
-  APPEND_SLASH is disabled globally so Prometheus keeps working)
-- `/login`, `/logout` — session bootstrap for the SPA
-- Everything else — React SPA (served by a catch-all in Phase 12)
+- `/api/health/`              — K8s liveness/readiness probe (platform convention)
+- `/api/v1/*`                 — JSON API
+- `/api/probe-targets/<module>` — Prometheus http_sd (no trailing slash)
+- `/login`, `/logout`         — session bootstrap for the SPA
+
+Frontend is served by nginx (see frontend/nginx.conf), not Django.
 """
 from __future__ import annotations
 
-from pathlib import Path
-
-from django.conf import settings
-from django.http import FileResponse, HttpResponse
-from django.urls import path, re_path
+from django.urls import path
 
 from admin_panel import views as admin_views
 from core.views import auth as core_auth_views
 from inventory import views as inventory_views
 from scheduler import probe_targets as probe_views
-
-
-def _spa_index(_request, *_args, **_kwargs) -> HttpResponse:
-    """Serve the React SPA's index.html for any non-API path so client-side
-    routing keeps working when the user reloads a deep link."""
-    spa_root = Path(settings.BASE_DIR) / "static" / "spa"
-    index = spa_root / "index.html"
-    if index.exists():
-        return FileResponse(open(index, "rb"), content_type="text/html")
-    return HttpResponse(
-        "SPA build not found. Run `cd frontend && npm run build` first.",
-        status=503,
-        content_type="text/plain",
-    )
-
-
-def _spa_asset(_request, asset_path: str) -> HttpResponse:
-    """Serve any file under static/spa/assets/ — Vite's hashed bundle path."""
-    spa_root = Path(settings.BASE_DIR) / "static" / "spa"
-    full = (spa_root / "assets" / asset_path).resolve()
-    if not str(full).startswith(str((spa_root / "assets").resolve())):
-        return HttpResponse("Forbidden", status=403)
-    if not full.is_file():
-        return HttpResponse("Not found", status=404)
-    ct = "application/javascript" if full.suffix == ".js" else (
-        "text/css" if full.suffix == ".css" else "application/octet-stream"
-    )
-    return FileResponse(open(full, "rb"), content_type=ct)
 
 # Platform K8s health probe (liveness/readiness) — must match service.yaml
 platform_health = [
@@ -151,17 +120,10 @@ admin_patterns = [
     path("api/v1/admin/server-types/", admin_views.server_type_list),
 ]
 
-# SPA fallback — must be registered LAST so it doesn't shadow API routes
-spa_patterns = [
-    re_path(r"^assets/(?P<asset_path>.+)$", _spa_asset),
-    re_path(r"^.*$", _spa_index),
-]
-
 urlpatterns = (
     platform_health
     + api_v1_patterns
     + probe_patterns
     + auth_patterns
     + admin_patterns
-    + spa_patterns
 )

@@ -199,13 +199,11 @@ LOGIN_URL = "/login"
 
 
 # ---------------------------------------------------------------------------
-# Static files — Vite build lands here in production.
+# Static files — nginx serves the frontend; Django only needs collectstatic
+# for the DRF browsable API + admin panel (if ever enabled).
 # ---------------------------------------------------------------------------
 STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
-STATICFILES_DIRS = [
-    p for p in [BASE_DIR / "static" / "spa"] if p.exists()
-]
 
 
 # ---------------------------------------------------------------------------
